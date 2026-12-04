@@ -4,6 +4,7 @@ import { getCurrentWindow, cursorPosition } from "@tauri-apps/api/window";
 import { createSim, loadTBox, DT, type Animal, type Building, type Resident } from "@everwood/core";
 import semantic from "@everwood/core/tbox/semantic.json";
 import presentation from "@everwood/core/tbox/presentation.json";
+import { WalkClock, walkFrame } from "./anim";
 
 const SCALE = 1; // 스프라이트 원본 크기(16×24)로 그린다. 픽셀아트라 정수 배율만 쓴다 (1.5배면 칸 크기가 들쭉날쭉해진다)
 const W = 16 * SCALE, H = 24 * SCALE;
@@ -43,6 +44,19 @@ const strip = (r: Readonly<Resident>, tag: string) =>
 
 // 프레임 고르기. 시각은 Core 시계를 써서 화면이 멈추면 동작도 멈춘다. 주민마다 박자를 어긋나게 해 똑같이 움직이지 않게 한다
 const hash = (a: number, b: number) => (Math.imul(a ^ Math.imul(b, 0x9e3779b1), 0x85ebca6b) >>> 0) / 4294967296;
+const walkClocks = new WeakMap<Readonly<Resident>, WalkClock>();
+function sampleWalks() {
+  const { residents, time } = sim.snapshot();
+  for (const r of residents.values()) {
+    let clock = walkClocks.get(r);
+    if (!clock) {
+      clock = new WalkClock(r);
+      walkClocks.set(r, clock);
+    }
+    clock.update(r, time);
+  }
+}
+sampleWalks();
 function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; frame: number; lift: number } {
   const loop = (tag: string, fps: number, n: number) => ({ img: strip(r, tag), frame: Math.floor(t * fps + hash(r.id, 0) * n) % n, lift: 0 });
   if (r.held) return loop("lifted", 8, 4); // 버둥
@@ -53,13 +67,14 @@ function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; fra
   }
   if (r.task?.action === "Socialize" && r.task.phase === "perform") return loop("talk", 4, 4);
   if (r.task?.action === "Build" && r.task.phase === "perform") return loop("build", 6, 4);
-  if (r.task?.action === "Slaughter" && r.task.stage === 2) return loop("carry", 8, 4); // 고기 들고 화덕으로
+  const carrying = r.task?.action === "Slaughter" && r.task.stage === 2;
   if ((r.task?.action === "Feed" || r.task?.action === "Herd") && r.task.phase === "perform") return loop("feed", 4, 4);
-  if (r.task?.phase === "walk" && !r.held) {
-    // 걷기 4박: 기본 → 왼다리 → 기본 → 오른다리, 8fps. 다리를 든 박자에 몸 1px 위로
-    const beat = Math.floor(t * 8 + hash(r.id, 0) * 4) % 4;
-    return beat % 2 === 0 ? { img: strip(r, "idle"), frame: 0, lift: 0 } : { img: strip(r, "walk"), frame: beat === 1 ? 0 : 1, lift: 1 };
+  const clock = walkClocks.get(r);
+  if (clock?.walking) {
+    const { tag, frame, lift } = walkFrame(t, clock.startedAt, carrying);
+    return { img: strip(r, tag), frame, lift };
   }
+  if (carrying) return { img: strip(r, "carry"), frame: 0, lift: 0 };
   // 서 있기: 대체로 기본, 약 4초마다 0.15초 깜빡임, 3초 구간마다 1/4 확률로 왼쪽·오른쪽 보기
   const phase = t + hash(r.id, 1) * 4;
   if (phase % 4 < 0.15) return { img: strip(r, "idle"), frame: 1, lift: 0 };
@@ -198,7 +213,12 @@ function loop(now: number) {
   if (last) { gaps.push(now - last); acc += now - last; }
   last = now;
   let ticks = 0;
-  while (acc >= TICK_MS && ticks < 3) { sim.step(); acc -= TICK_MS; ticks++; }
+  while (acc >= TICK_MS && ticks < 3) {
+    sim.step();
+    sampleWalks(); // 한 화면에 여러 틱을 처리해도 중간에 돌아선 순간을 놓치지 않는다
+    acc -= TICK_MS;
+    ticks++;
+  }
   if (ticks === 3) acc = Math.min(acc, TICK_MS);
 
   ctx.clearRect(0, 0, stage.width, stage.height);
