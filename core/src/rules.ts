@@ -1,6 +1,6 @@
 // 하드 제약(C*)과 행동 후보 생성 (HLD 3절 rules). "해도 되는가"만 정한다. "얼마나 하고 싶은가"는 agent.
 import { NEED_DIMS, type NeedMap, type TBox } from "./ontology/tbox.ts";
-import { cellKey, dist, inTerritory, territoryPoint, type Building, type Rng, type World, type Resident } from "./world.ts";
+import { cellKey, dist, inTerritory, placeSite, territoryPoint, type Building, type Rng, type World, type Resident } from "./world.ts";
 import { canSlaughter, penAccepts, penAnimals } from "./livestock.ts";
 import { relOf, waitingCouples } from "./social.ts";
 
@@ -131,23 +131,28 @@ export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: M
   return out;
 }
 
-// 건설 필요 판정 (U8). 지금 세워야 할 건물 기능 하나를 돌려준다. 부지도 '있음'으로 센다
+// 건설 필요 판정 (U8). 필요한 건물을 우선순위대로 모아, 실제로 놓을 자리가 있는 첫 번째를 돌려준다. 부지도 '있음'으로 센다.
+// 자리를 보는 이유: 가지 끝이 막힌 건물이 앞에 있으면 뒤의 집·우리까지 영원히 못 짓는다 (화덕 가지는 3자리뿐)
 export function siteNeeded(w: World, tbox: TBox): string | null {
   const bs = [...w.buildings.values()];
   if (bs.filter((b) => !b.complete).length >= tbox.tuning.maxConcurrentSites) return null;
   const count = (fn: string, completeOnly = false) => bs.filter((b) => b.fn === fn && (!completeOnly || b.complete)).length;
-  if (count("Hearth") === 0) return "Hearth";
-  if (w.residents.size >= tbox.livestock.firstPenPopulation && count("Enclosure") === 0) return "Enclosure";
-  if (count("Enclosure", true) > 0 && count("Butchery") === 0) return "Butchery";
+  const needs: string[] = [];
+  if (count("Hearth") === 0) needs.push("Hearth");
+  if (w.residents.size >= tbox.livestock.firstPenPopulation && count("Enclosure") === 0) needs.push("Enclosure");
+  if (count("Enclosure", true) > 0 && count("Butchery") === 0) needs.push("Butchery");
+  // 12-04 추가: 화덕 1곳이 감당하는 성인 수를 넘으면 화덕을 더 (수용량 8이 차서 재고가 있어도 못 먹는 병목)
+  const adults = [...w.residents.values()].filter((r) => r.stage === "Adult").length;
+  if (count("Hearth") > 0 && adults > count("Hearth") * tbox.tuning.residentsPerHearth) needs.push("Hearth");
   // 12-04 추가: 받아 줄 우리가 없는 방목 가축이 있으면 우리를 하나 더 (우리 1곳 = 한 종, C10). 짓는 중인 우리가 있으면 기다린다
   const pens = bs.filter((b) => b.fn === "Enclosure");
   if (pens.length && pens.every((p) => p.complete) &&
-      [...w.animals.values()].some((a) => a.pen === undefined && !pens.some((p) => penAccepts(w, tbox, p, a.species)))) return "Enclosure";
+      [...w.animals.values()].some((a) => a.pen === undefined && !pens.some((p) => penAccepts(w, tbox, p, a.species)))) needs.push("Enclosure");
   // 빈 집(부지 포함) 수가 동거 대기 커플 수보다 적으면 집 부지 (U8). 집 수 상한 maxDwellings
   const lived = new Set([...w.residents.values()].map((r) => r.home));
   const emptyHomes = bs.filter((b) => b.fn === "Dwelling" && !lived.has(b.id)).length;
-  if (emptyHomes < waitingCouples(w).length && count("Dwelling") < tbox.population.maxDwellings) return "Dwelling";
-  return null;
+  if (emptyHomes < waitingCouples(w).length && count("Dwelling") < tbox.population.maxDwellings) needs.push("Dwelling");
+  return needs.find((fn) => placeSite(w, tbox, fn)) ?? null;
 }
 
 function sumNeeds(a: NeedMap, b: NeedMap): NeedMap {

@@ -69,6 +69,17 @@ export function stepAnimals(w: World, tbox: TBox, rng: Rng, time: number, dt: nu
   }
 }
 
+// 도축한 고기를 가져갈 화덕: 재고가 가장 적은 곳, 같으면 가까운 곳. 가장 가까운 곳에만 쌓으면 새 화덕은 늘 비어 쓸모가 없다
+export function deliveryHearth(w: World, x: number, y: number): Building | undefined {
+  let best: Building | undefined;
+  for (const b of w.buildings.values()) {
+    if (b.fn !== "Hearth" || !b.complete) continue;
+    const s = b.stock ?? 0, bs = best?.stock ?? 0;
+    if (!best || s < bs || (s === bs && dist(x, y, b.x, b.y) < dist(x, y, best.x, best.y))) best = b;
+  }
+  return best;
+}
+
 // R15: 첫 우리 완공 뒤부터 주기마다 1마리가 영역 가장자리 어딘가에서 방목 상태로 나타난다. 전체 상한 미만일 때만
 export function spawnAnimal(w: World, tbox: TBox, rng: Rng, time: number): Animal | null {
   const hasPen = [...w.buildings.values()].some((b) => b.fn === "Enclosure" && b.complete);

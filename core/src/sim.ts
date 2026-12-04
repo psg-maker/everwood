@@ -2,7 +2,7 @@
 import { NEED_DIMS, type TBox } from "./ontology/tbox.ts";
 import { applyEffects, riseNeeds, temperature, utility, utilityPolicy, type DecisionPolicy } from "./agent.ts";
 import { candidates, siteNeeded, type Candidate } from "./rules.ts";
-import { breedPens, canSlaughter, spawnAnimal, stepAnimals } from "./livestock.ts";
+import { breedPens, canSlaughter, deliveryHearth, spawnAnimal, stepAnimals } from "./livestock.ts";
 import { breakUp, breakupCheck, chatted, decayAffinity, greetCheck, moveIn, waitingCouples } from "./social.ts";
 import { clampToScreen, crowdGrid, dist, placeSite, territoryPoint, type Animal, type Building, type Relationship, type Resident, type Rng, type SimEvent, type Task, type World } from "./world.ts";
 
@@ -178,7 +178,7 @@ export function createSim(opts: SimOptions) {
       return false;
     }
     if (task.action === "Slaughter" && task.stage === 2) {
-      const h = nearestHearth(r.x, r.y);
+      const h = nearestHearth(r.x, r.y); // 도착한 곳 = 고를 때 정한 화덕
       if (h) h.stock = (h.stock ?? 0) + L.meatYield; // 운반 끝: 화덕 재고 +10
       r.task = null;
       return false;
@@ -201,7 +201,7 @@ export function createSim(opts: SimOptions) {
     }
     if (task.action === "Slaughter" && task.stage === 1) {
       w.animals.delete(task.animal!); // C12: 장면은 그리지 않는다
-      const h = nearestHearth(r.x, r.y);
+      const h = deliveryHearth(w, r.x, r.y);
       if (!h) { r.task = null; return; }
       task.stage = 2; task.animal = undefined; task.phase = "walk"; task.x = h.x; task.y = h.y; // 고기를 들고 화덕으로 (3.7.1)
       return;

@@ -7,7 +7,7 @@ import { utility, riseNeeds, temperature, utilityPolicy } from "../src/agent.ts"
 import { candidates } from "../src/rules.ts";
 import { crowdGrid, inTerritory, placeSite, type World } from "../src/world.ts";
 import { siteNeeded } from "../src/rules.ts";
-import { breedPens, canSlaughter, penAccepts } from "../src/livestock.ts";
+import { breedPens, canSlaughter, deliveryHearth, penAccepts } from "../src/livestock.ts";
 import { seededRng } from "../src/sim.ts";
 import { breakUp, chatted, greetCheck, moveIn, relOf, waitingCouples } from "../src/social.ts";
 import type { SimEvent } from "../src/world.ts";
@@ -359,4 +359,37 @@ test("세월 4×: 연애·출생·성장·수명 사망이 일어나고 인구 �
   assert.ok(seen.Born! > 0, "출생 없음");
   assert.ok(grown > 0, "성장 없음");
   assert.equal(sim.takeEvents().length, 0); // 읽으면 비운다
+});
+
+test("화덕 추가: 성인이 화덕 수 × residentsPerHearth를 넘으면 화덕 부지, 자리가 없으면 다음 필요 건물로 넘어간다", () => {
+  const N = tbox.tuning.residentsPerHearth;
+  const rs = Array.from({ length: N }, (_, i) => resident({ id: i + 1, sex: i % 2 ? "F" : "M" }));
+  const w = world(rs);
+  w.buildings.set(40, { id: 40, fn: "Hearth", x: 960, y: 636, complete: true, progress: 30, stock: 0 });
+  w.buildings.set(50, { id: 50, fn: "Enclosure", x: 1056, y: 540, complete: true, progress: 90 }); // 목축 가지 규칙은 이미 채운 상태
+  w.buildings.set(60, { id: 60, fn: "Butchery", x: 1152, y: 540, complete: true, progress: 60 });
+  assert.equal(siteNeeded(w, tbox), null); // 정확히 N명은 화덕 1곳으로 충분
+  w.residents.set(999, resident({ id: 999, stage: "Baby" }));
+  assert.equal(siteNeeded(w, tbox), null); // 아기는 먹지 않으니 세지 않는다
+  w.residents.set(998, resident({ id: 998 }));
+  assert.equal(siteNeeded(w, tbox), "Hearth");
+  // 화덕 가지 세 자리(아래, ±30°)를 다 쓰면 화덕은 건너뛰고 대기 커플의 집을 짓는다
+  const rad = (d: number) => (d * Math.PI) / 180;
+  for (const [id, d] of [[41, 120], [42, 60]] as const)
+    w.buildings.set(id, { id, fn: "Hearth", x: 960 + 96 * Math.cos(rad(d)), y: 540 + 96 * Math.sin(rad(d)), complete: true, progress: 30, stock: 0 });
+  for (let i = 1000; i < 1000 + 2 * N + 1; i++) w.residents.set(i, resident({ id: i }));
+  assert.equal(siteNeeded(w, tbox), null); // 화덕이 더 필요하지만 놓을 자리가 없다
+  for (let i = 0; i < 10; i++) chatted(w, tbox, rs[0]!, rs[1]!, () => 0, 0, []);
+  assert.equal(siteNeeded(w, tbox), "Dwelling");
+});
+
+test("고기 배달: 재고가 가장 적은 화덕, 같으면 가까운 화덕으로 간다", () => {
+  const w = world([]);
+  w.buildings.set(40, { id: 40, fn: "Hearth", x: 960, y: 636, complete: true, progress: 30, stock: 5 });
+  w.buildings.set(41, { id: 41, fn: "Hearth", x: 912, y: 623, complete: true, progress: 30, stock: 0 });
+  w.buildings.set(42, { id: 42, fn: "Hearth", x: 1008, y: 623, complete: true, progress: 30, stock: 0 });
+  w.buildings.set(43, { id: 43, fn: "Hearth", x: 1100, y: 700, complete: false, progress: 0 }); // 부지는 받지 않는다
+  assert.equal(deliveryHearth(w, 1100, 540)!.id, 42);
+  w.buildings.get(42)!.stock = 10;
+  assert.equal(deliveryHearth(w, 1100, 540)!.id, 41);
 });
