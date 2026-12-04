@@ -16,6 +16,9 @@ export interface Tuning {
   crowdCellPx: number;
   crowdMax: number;
   buildingBumpChance: number;
+  initialNeedMax: number; // 시작 주민의 시간형 욕구 n을 [0, 이 값)에서 뽑는다
+  actionDurationSec: number; // 목적지 도착 후 수행 시간 기본값. 효과는 수행이 끝날 때 한 번에 준다 (총량 기준)
+  reachPx: number; // 다른 주민을 따라갈 때 이 거리 안이면 도착
   baseRisePerSec: NeedMap;
   safety: { collision: number; lifted: number; calmPerSec: number };
   moveDrainPer100px: NeedMap;
@@ -33,6 +36,7 @@ export interface ActionType {
   needsBuilding: boolean;
   effects?: NeedMap; // 건물 없이 하는 행동의 효과. 건물 행동은 BuildingFunction.affords에 있다 (R12)
   drainPerSec?: NeedMap;
+  durationSec?: number; // 없으면 tuning.actionDurationSec. 0이면 도착 즉시 끝난다
 }
 export interface BuildingFunction {
   id: string;
@@ -155,7 +159,7 @@ export function loadTBox(raw: unknown): TBox {
   const needs = list(root.needs, "needs");
   if (needs.join() !== NEED_DIMS.join()) err("needs", `코드의 차원 [${NEED_DIMS.join(", ")}]과 다름`);
 
-  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "baseRisePerSec", "safety", "moveDrainPer100px"]);
+  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "baseRisePerSec", "safety", "moveDrainPer100px"]);
   const s = obj(t.safety, "tuning.safety", ["collision", "lifted", "calmPerSec"]);
   const tuning: Tuning = {
     effectsSumMax: num(t.effectsSumMax, "tuning.effectsSumMax", 0.0001),
@@ -168,6 +172,9 @@ export function loadTBox(raw: unknown): TBox {
     crowdCellPx: num(t.crowdCellPx, "tuning.crowdCellPx", 1),
     crowdMax: num(t.crowdMax, "tuning.crowdMax", 1),
     buildingBumpChance: num(t.buildingBumpChance, "tuning.buildingBumpChance", 0, 1),
+    initialNeedMax: num(t.initialNeedMax, "tuning.initialNeedMax", 0, 1),
+    actionDurationSec: num(t.actionDurationSec, "tuning.actionDurationSec"),
+    reachPx: num(t.reachPx, "tuning.reachPx", 1),
     baseRisePerSec: needMap(t.baseRisePerSec, "tuning.baseRisePerSec"),
     safety: {
       collision: num(s.collision, "tuning.safety.collision", 0, 1),
@@ -213,11 +220,12 @@ export function loadTBox(raw: unknown): TBox {
   const actions = uniqueIds(
     list(root.actions, "actions").map((v, i): ActionType => {
       const p = `actions.${idOf(v, i)}`; // 오류 위치를 번호가 아니라 id로 보여 준다
-      const o = obj(v, p, ["id", "needsBuilding"], ["effects", "drainPerSec"]);
+      const o = obj(v, p, ["id", "needsBuilding"], ["effects", "drainPerSec", "durationSec"]);
       const a: ActionType = { id: String(o.id), needsBuilding: o.needsBuilding === true };
       if (typeof o.needsBuilding !== "boolean") err(`${p}.needsBuilding`, "true/false가 아님");
       if (o.effects !== undefined) { a.effects = needMap(o.effects, `${p}.effects`); capCheck(a.effects, `${p}.effects`); }
       if (o.drainPerSec !== undefined) a.drainPerSec = needMap(o.drainPerSec, `${p}.drainPerSec`);
+      if (o.durationSec !== undefined) a.durationSec = num(o.durationSec, `${p}.durationSec`);
       if (a.needsBuilding && a.effects) err(p, `'${a.id}'은 건물 행동이라 효과는 buildings.affords에 둬야 함`);
       return a;
     }),
