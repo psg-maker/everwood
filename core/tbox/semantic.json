@@ -9,6 +9,10 @@
     "distanceCost": 0.3,
     "angryTemperatureBonus": 0.05,
     "reevaluateSec": 2,
+    "walkSpeedPxPerSec": 35,
+    "crowdCellPx": 64,
+    "crowdMax": 6,
+    "buildingBumpChance": 0.3,
     "baseRisePerSec": {
       "rest": 0.003333,
       "appetite": 0.001667,
@@ -59,17 +63,17 @@
 
   "buildings": [
     {
-      "id": "MainBuilding", "capacity": 300, "workRequired": 0,
+      "id": "MainBuilding", "territoryRadius": 400, "capacity": 300, "workRequired": 0,
       "affords": { "Rest": { "rest": 0.6 }, "SeekShelter": { "safety": 0.6 } },
       "_note": "움막 = 공용 숙소 (U6). capacity 300 [제안]: 인구 상한과 같게 둬 숙소 부족을 막는다"
     },
     {
-      "id": "Hearth", "capacity": 8, "workRequired": 30,
+      "id": "Hearth", "territoryRadius": 150, "capacity": 8, "workRequired": 30,
       "affords": { "Rest": { "rest": 0.3, "social": 0.5 }, "Eat": { "appetite": 1.0 } },
       "_note": "Rest 효과는 설계 문서 예시값, Eat 1.0 = 1인분 (U7). capacity 8 [제안]"
     },
     {
-      "id": "Dwelling", "capacity": 4, "workRequired": 60,
+      "id": "Dwelling", "territoryRadius": 120, "capacity": 4, "workRequired": 60,
       "affords": {
         "Rest": { "rest": 0.8 },
         "SeekShelter": { "safety": 0.8 },
@@ -80,12 +84,12 @@
       "_note": "자기 집 건축 = 생산 1.0 + 가정 0.5 (U6). capacity 4 [제안]: 연인 2 + 아기"
     },
     {
-      "id": "Enclosure", "capacity": 10, "workRequired": 90,
+      "id": "Enclosure", "territoryRadius": 200, "capacity": 10, "workRequired": 90,
       "affords": { "Feed": { "production": 0.5 }, "Herd": { "production": 0.6 } },
       "_note": "capacity 10 = 우리 1곳 10마리 (C10). 효과값 [제안]"
     },
     {
-      "id": "Butchery", "capacity": 2, "workRequired": 60,
+      "id": "Butchery", "territoryRadius": 120, "capacity": 2, "workRequired": 60,
       "affords": { "Slaughter": { "production": 0.8 } },
       "_note": "효과값·capacity [제안]"
     }

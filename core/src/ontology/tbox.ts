@@ -12,6 +12,10 @@ export interface Tuning {
   distanceCost: number;
   angryTemperatureBonus: number;
   reevaluateSec: number;
+  walkSpeedPxPerSec: number;
+  crowdCellPx: number;
+  crowdMax: number;
+  buildingBumpChance: number;
   baseRisePerSec: NeedMap;
   safety: { collision: number; lifted: number; calmPerSec: number };
   moveDrainPer100px: NeedMap;
@@ -32,6 +36,7 @@ export interface ActionType {
 }
 export interface BuildingFunction {
   id: string;
+  territoryRadius: number; // 문명 영역에 더하는 원의 반경(px). 영역 = 완공 건물 원들의 합
   capacity: number;
   workRequired: number;
   affords: Record<string, NeedMap>;
@@ -121,7 +126,7 @@ export function loadTBox(raw: unknown): TBox {
   const needs = list(root.needs, "needs");
   if (needs.join() !== NEED_DIMS.join()) err("needs", `코드의 차원 [${NEED_DIMS.join(", ")}]과 다름`);
 
-  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "baseRisePerSec", "safety", "moveDrainPer100px"]);
+  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "baseRisePerSec", "safety", "moveDrainPer100px"]);
   const s = obj(t.safety, "tuning.safety", ["collision", "lifted", "calmPerSec"]);
   const tuning: Tuning = {
     effectsSumMax: num(t.effectsSumMax, "tuning.effectsSumMax", 0.0001),
@@ -130,6 +135,10 @@ export function loadTBox(raw: unknown): TBox {
     distanceCost: num(t.distanceCost, "tuning.distanceCost"),
     angryTemperatureBonus: num(t.angryTemperatureBonus, "tuning.angryTemperatureBonus"),
     reevaluateSec: num(t.reevaluateSec, "tuning.reevaluateSec", 0.0001),
+    walkSpeedPxPerSec: num(t.walkSpeedPxPerSec, "tuning.walkSpeedPxPerSec", 0.0001),
+    crowdCellPx: num(t.crowdCellPx, "tuning.crowdCellPx", 1),
+    crowdMax: num(t.crowdMax, "tuning.crowdMax", 1),
+    buildingBumpChance: num(t.buildingBumpChance, "tuning.buildingBumpChance", 0, 1),
     baseRisePerSec: needMap(t.baseRisePerSec, "tuning.baseRisePerSec"),
     safety: {
       collision: num(s.collision, "tuning.safety.collision", 0, 1),
@@ -189,7 +198,7 @@ export function loadTBox(raw: unknown): TBox {
   const buildings = uniqueIds(
     list(root.buildings, "buildings").map((v, i): BuildingFunction => {
       const p = `buildings.${idOf(v, i)}`; // 오류 위치를 번호가 아니라 id로 보여 준다
-      const o = obj(v, p, ["id", "capacity", "workRequired", "affords"], ["buildBonusForOwner"]);
+      const o = obj(v, p, ["id", "territoryRadius", "capacity", "workRequired", "affords"], ["buildBonusForOwner"]);
       const affordsRaw = isObj(o.affords) ? o.affords : (err(`${p}.affords`, "객체가 아님"), {});
       const affords: Record<string, NeedMap> = {};
       for (const [act, eff] of Object.entries(affordsRaw)) {
@@ -203,6 +212,7 @@ export function loadTBox(raw: unknown): TBox {
       }
       const b: BuildingFunction = {
         id: String(o.id),
+        territoryRadius: num(o.territoryRadius, `${p}.territoryRadius`, 1),
         capacity: num(o.capacity, `${p}.capacity`, 1),
         workRequired: num(o.workRequired, `${p}.workRequired`),
         affords,
