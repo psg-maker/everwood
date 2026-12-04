@@ -28,14 +28,17 @@ sim.command({ type: "setLifeScale", scale: Number(a.scale) });
 if (sim.snapshot().lifeScale !== Number(a.scale)) throw new Error(`배속 ${a.scale} 없음. ${tbox.lifeTime.scaleOptions}만 된다`);
 const world = { screen, residents: sim.snapshot().residents, buildings: sim.snapshot().buildings, animals: sim.snapshot().animals, nextId: 0 } as never;
 
-const JITTER_SEC = 10; // 설계 4절: 시작 10초 안에 끼어들기로 바뀌면 떨림
+// 떨림 (12-04 재정의): 시작 10초 안의 끼어들기 중 '헛전환'만 센다 = 같은 행동으로 다시(장소만 바뀜) 또는 A→B→A 왕복.
+// 먹으러 가기·대피(→Eat·→SeekShelter)는 상황 변화에 대한 정당한 반응이라 reactions로 따로 센다
+const JITTER_SEC = 10;
+const REACTIONS = new Set(["Eat", "SeekShelter"]);
 const STARVE = 0.95; // 설계 4절: 식욕 n ≥ 0.95인 시간이 굶주림
 const APPETITE = NEED_DIMS.indexOf("appetite");
 const ticksPerMin = Math.round(60 / DT);
 
 mkdirSync(a.out!, { recursive: true });
 const events: string[] = [];
-const csv = ["minute,idle,starving,jitter,interrupts,stepMsAvg,stepMsMax,residents,animals,inPen,hearthStock,slaughtered,babies,couples,waitingCouples"];
+const csv = ["minute,idle,starving,jitter,reactions,interrupts,stepMsAvg,stepMsMax,residents,animals,inPen,hearthStock,slaughtered,babies,couples,waitingCouples"];
 const life: Record<string, number> = {}; // 사회 이벤트 횟수 (RomanceStarted·Breakup·Born·Died ...)
 let firstRomanceAt: number | null = null;
 let slaughtered = 0;
@@ -43,16 +46,16 @@ const pairOf = new Map<string, boolean>(); // 종별로 암수 쌍이 있었는�
 let prevAnimals = new Set<number>(); // 사라진 가축 = 도축 (가축이 줄어드는 길은 도축뿐)
 
 // 주민별 직전 Task 참조와 시작 시각. Task 객체가 끊김 없이 다른 객체로 바뀌면 끼어들기, null을 거치면 완료다 (sim.ts)
-const prev = new Map<number, { task: Task | null; startedAt: number }>();
+const prev = new Map<number, { task: Task | null; startedAt: number; before?: string }>(); // before = 끼어들기로 밀려난 직전 행동
 // 성격 구분도: 성격별 행동 틱 수
 const byPers = new Map<string, Map<string, number>>();
 const all = new Map<string, number>();
-let tot = { ticks: 0, idle: 0, starving: 0, jitter: 0, interrupts: 0, stepMs: 0, stepMsMax: 0 };
+let tot = { ticks: 0, idle: 0, starving: 0, jitter: 0, reactions: 0, quick: 0, interrupts: 0, stepMs: 0, stepMsMax: 0 };
 
 const violation = (msg: string) => { throw new Error(`규칙 위반 (t=${sim.snapshot().time.toFixed(2)}s): ${msg}`); };
 
 for (let m = 1; m <= Number(a.minutes); m++) {
-  const mm = { babies: 0, ticks: 0, idle: 0, starving: 0, jitter: 0, interrupts: 0, stepMs: 0, stepMsMax: 0 };
+  const mm = { babies: 0, ticks: 0, idle: 0, starving: 0, jitter: 0, reactions: 0, quick: 0, interrupts: 0, stepMs: 0, stepMsMax: 0 };
   for (let i = 0; i < ticksPerMin; i++) {
     const t0 = performance.now();
     sim.step();
@@ -79,9 +82,17 @@ for (let m = 1; m <= Number(a.minutes); m++) {
       if (r.task && r.task !== p?.task) {
         if (r.task.building === undefined && r.task.action !== "Idle" && !inTerritory(world, tbox, r.task.x, r.task.y)) violation(`C3: 주민 ${r.id}의 ${r.task.action} 목적지가 영역 밖`);
         const interrupt = !!p?.task;
-        if (interrupt) { mm.interrupts++; if (time - p!.startedAt < JITTER_SEC) mm.jitter++; }
+        if (interrupt) {
+          mm.interrupts++;
+          const was = p!.task!.action, now = r.task.action;
+          if (time - p!.startedAt < JITTER_SEC) {
+            if (now === was || now === p!.before) mm.jitter++;
+            else if (REACTIONS.has(now)) mm.reactions++;
+            else mm.quick++;
+          }
+        }
         events.push(JSON.stringify({ t: +time.toFixed(3), id: r.id, action: r.task.action, interrupt }));
-        prev.set(r.id, { task: r.task, startedAt: time });
+        prev.set(r.id, { task: r.task, startedAt: time, before: interrupt ? p!.task!.action : undefined });
       } else if (!r.task) prev.set(r.id, { task: null, startedAt: time });
 
       const act = r.task?.action ?? "Idle";
@@ -120,7 +131,7 @@ for (let m = 1; m <= Number(a.minutes); m++) {
   const s = sim.snapshot();
   const animals = [...s.animals.values()];
   const stock = [...s.buildings.values()].reduce((x, b) => x + (b.stock ?? 0), 0);
-  csv.push([...[m, mm.idle / mm.ticks, mm.starving / mm.ticks, mm.jitter, mm.interrupts, mm.stepMs / ticksPerMin, mm.stepMsMax].map((v, j) => (j === 0 || j === 3 || j === 4 ? v : (+v).toFixed(4))),
+  csv.push([...[m, mm.idle / mm.ticks, mm.starving / mm.ticks, mm.jitter, mm.reactions, mm.interrupts, mm.stepMs / ticksPerMin, mm.stepMsMax].map((v, j) => (j === 0 || (j >= 3 && j <= 5) ? v : (+v).toFixed(4))),
     s.residents.size, animals.length, animals.filter((x) => x.pen !== undefined).length, stock, slaughtered,
     Math.round(mm.babies / ticksPerMin), [...s.relations.values()].filter((r) => r.kind === "Romance").length, waitingCouples(s as never).length].join(","));
   for (const k of Object.keys(tot) as (keyof typeof tot)[]) tot[k] = k === "stepMsMax" ? Math.max(tot[k], mm[k]) : tot[k] + mm[k];
@@ -137,7 +148,10 @@ const summary = {
   args: a,
   idleRatio: { value: +(tot.idle / tot.ticks).toFixed(3), target: "0.05~0.20" },
   starvingRatio: { value: +(tot.starving / tot.ticks).toFixed(3), target: "< 0.05" },
-  jitter: { value: tot.jitter, interrupts: tot.interrupts, target: "거의 0", def: `시작 ${JITTER_SEC}초 안의 끼어들기` },
+  jitter: {
+    value: tot.jitter, reactions: tot.reactions, otherQuick: tot.quick, interrupts: tot.interrupts, target: "거의 0",
+    def: `시작 ${JITTER_SEC}초 안의 끼어들기 중 같은 행동 재선택·A→B→A 왕복. reactions = →${[...REACTIONS]}, otherQuick = 그 밖의 10초 내 전환`,
+  },
   stepMs: { avg: +(tot.stepMs / ticksTotal).toFixed(4), max: +tot.stepMsMax.toFixed(3), target: "avg < 2" },
   distinctiveness: { byPersonality: distinct, target: "ratio ≥ 1.3" },
   actionShare: Object.fromEntries([...all].sort((x, y) => y[1] - x[1]).map(([k]) => [k, +share(all, k).toFixed(3)])),

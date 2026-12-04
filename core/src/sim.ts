@@ -303,7 +303,9 @@ export function createSim(opts: SimOptions) {
         // 판정에서 빼는 후보: 현재와 같은 행동(목적지만 다름)과 무작위 목적지 행동(Wander·Explore).
         // 둘 다 점수 차이가 '더 하고 싶어서'가 아니라 목적지를 새로 뽑은 우연에서 나와 떨림을 만든다 (Headless 12-04)
         const rivals = cands.filter((c) => c.action !== r.task!.action && c.action !== "Wander" && c.action !== "Explore");
-        if (rivals.some((c) => utility(tbox, w, r, c, false) > cur)) choose(r, cands);
+        // 다시 고를 때도 현재보다 나은 후보 안에서만 뽑는다. 전체에서 뽑으면 같은 행동을 장소만 바꿔 다시 고르는 헛전환이 생겼다 (12-04, 10초 내 끼어들기 605건 중 92건)
+        const better = rivals.filter((c) => utility(tbox, w, r, c, false) > cur);
+        if (better.length) choose(r, better);
       }
     }
     const task = r.task!;
@@ -324,7 +326,9 @@ export function createSim(opts: SimOptions) {
       const stepPx = T.walkSpeedPxPerSec * DT;
       if (d - reach <= stepPx) {
         moved = Math.max(d - reach, 0);
-        if (d > 0) { r.x += ((task.x - r.x) * moved) / d; r.y += ((task.y - r.y) * moved) / d; }
+        // 고정점이면 목적지에 정확히 둔다. 비율로 계산하면 화면 끝(x=0) 목적지에서 -1e-16이 나와 화면 밖이 됐다 (Runner 12-04)
+        if (reach === 0) { r.x = task.x; r.y = task.y; }
+        else if (d > 0) { r.x += ((task.x - r.x) * moved) / d; r.y += ((task.y - r.y) * moved) / d; }
         if (arrive(r, task)) {
           task.phase = "perform";
           task.performLeft = tbox.actions.get(task.action)?.durationSec ?? T.actionDurationSec;

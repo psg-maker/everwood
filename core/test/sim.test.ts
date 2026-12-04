@@ -333,7 +333,7 @@ test("연인 인사: 가까이 있는 연인이 둘 다 한가하면 멈춰 인�
 });
 
 test("세월 4×: 연애·출생·성장·수명 사망이 일어나고 인구 상한을 지킨다", () => {
-  // shortcut: 기본값(대화당 0.15)으로는 60분 안에 연애가 없다 (12-04 측정, 튜닝 과제). 흐름 검증만 하려고 상승량을 올린다
+  // 기본값으로는 첫 연애가 약 30분 뒤라 테스트가 길어진다. 흐름 검증만 하려고 상승량·출생 확률을 올린다
   const raw = JSON.parse(readFileSync(new URL("../tbox/semantic.json", import.meta.url), "utf8"));
   raw.relationship.affinityPerChat = 0.5;
   raw.birth.chancePerAffinity = 1;

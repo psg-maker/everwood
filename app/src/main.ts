@@ -65,7 +65,7 @@ function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; fra
   if (phase % 4 < 0.15) return { img: strip(r, "idle"), frame: 1, lift: 0 };
   const h = hash(r.id, Math.floor(t / 3) + 2);
   return { img: strip(r, "idle"), frame: h < 0.125 ? 2 : h < 0.25 ? 3 : 0, lift: 0 };
-  // shortcut: childcare·충돌 반응(rub_head 등) 그림이 아직 없다 (REQUEST 미요청). 지금은 idle로 보인다. Childcare는 집 안이라 숨겨진다
+  // shortcut: childcare·충돌 반응(rub_head 등) 그림은 docs/sprites/codex_v2에 있으나 아직 assets로 옮겨 연결하지 않았다. 지금은 idle로 보인다
 }
 
 // 건물 안에서 하는 행동(쉬기 등)을 하는 동안은 건물 안에 들어간 것으로 보고 그리지 않는다
