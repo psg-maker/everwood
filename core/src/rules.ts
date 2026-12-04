@@ -147,6 +147,8 @@ export function siteNeeded(w: World, tbox: TBox): string | null {
   // 12-04 추가: 화덕 1곳이 감당하는 성인 수를 넘으면 화덕을 더 (수용량 8이 차서 재고가 있어도 못 먹는 병목)
   const adults = [...w.residents.values()].filter((r) => r.stage === "Adult").length;
   if (count("Hearth") > 0 && adults > count("Hearth") * tbox.tuning.residentsPerHearth) needs.push("Hearth");
+  // 12-04 추가: 도축 건물 1곳(수용 2)의 처리량 상한이 4× 굶주림의 원인이었다 (설계 3.7.0). 성인 수가 도축 건물 수 × 이 값을 넘으면 하나 더
+  if (count("Butchery") > 0 && adults > count("Butchery") * tbox.tuning.residentsPerButchery) needs.push("Butchery");
   // 12-04 추가: 받아 줄 우리가 없는 방목 가축이 있으면 우리를 하나 더 (우리 1곳 = 한 종, C10). 짓는 중인 우리가 있으면 기다린다
   const pens = bs.filter((b) => b.fn === "Enclosure");
   if (pens.length && pens.every((p) => p.complete) &&

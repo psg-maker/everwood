@@ -390,6 +390,19 @@ test("세월 4×: 연애·출생·성장·수명 사망이 일어나고 인구 �
   assert.equal(sim.takeEvents().length, 0); // 읽으면 비운다
 });
 
+test("도축 건물 추가: 성인이 도축 건물 수 × residentsPerButchery를 넘으면 도축 건물 부지", () => {
+  const N = tbox.tuning.residentsPerButchery;
+  const rs = Array.from({ length: N }, (_, i) => resident({ id: i + 1, sex: i % 2 ? "F" : "M" }));
+  const w = world(rs);
+  // 화덕은 충분히 있는 상태로 둔다 (화덕 추가가 먼저 걸리지 않게)
+  for (let i = 0; i < Math.ceil(N / tbox.tuning.residentsPerHearth) + 1; i++) w.buildings.set(40 + i, { id: 40 + i, fn: "Hearth", x: 960 + 20 * i, y: 636, complete: true, progress: 30, stock: 0 });
+  w.buildings.set(50, { id: 50, fn: "Enclosure", x: 1056, y: 540, complete: true, progress: 90 });
+  w.buildings.set(60, { id: 60, fn: "Butchery", x: 1152, y: 540, complete: true, progress: 60 });
+  assert.equal(siteNeeded(w, tbox), null); // 정확히 N명은 1곳으로 충분
+  w.residents.set(9999, resident({ id: 9999 }));
+  assert.equal(siteNeeded(w, tbox), "Butchery");
+});
+
 test("화덕 추가: 성인이 화덕 수 × residentsPerHearth를 넘으면 화덕 부지, 자리가 없으면 다음 필요 건물로 넘어간다", () => {
   const N = tbox.tuning.residentsPerHearth;
   const rs = Array.from({ length: N }, (_, i) => resident({ id: i + 1, sex: i % 2 ? "F" : "M" }));
@@ -402,11 +415,14 @@ test("화덕 추가: 성인이 화덕 수 × residentsPerHearth를 넘으면 화
   assert.equal(siteNeeded(w, tbox), null); // 아기는 먹지 않으니 세지 않는다
   w.residents.set(998, resident({ id: 998 }));
   assert.equal(siteNeeded(w, tbox), "Hearth");
-  // 화덕 가지 세 자리(아래, ±30°)를 다 쓰면 화덕은 건너뛰고 대기 커플의 집을 짓는다
+  // 화덕 가지에 놓을 자리가 없으면 화덕은 건너뛰고 대기 커플의 집을 짓는다
   const rad = (d: number) => (d * Math.PI) / 180;
   for (const [id, d] of [[41, 120], [42, 60]] as const)
     w.buildings.set(id, { id, fn: "Hearth", x: 960 + 96 * Math.cos(rad(d)), y: 540 + 96 * Math.sin(rad(d)), complete: true, progress: 30, stock: 0 });
   for (let i = 1000; i < 1000 + 2 * N + 1; i++) w.residents.set(i, resident({ id: i }));
+  w.buildings.set(61, { id: 61, fn: "Butchery", x: 1248, y: 540, complete: true, progress: 60 }); // 도축 건물 추가 규칙은 채운 상태
+  assert.equal(siteNeeded(w, tbox), "Hearth"); // 12-04: 움막 둘레 세 자리가 차도 기존 화덕에서 아래로 갈라진다
+  w.screen = { w: 1920, h: 680 }; // 아래쪽 화면이 끝나 화덕 가지에 더 놓을 곳이 없게 만든다
   assert.equal(siteNeeded(w, tbox), null); // 화덕이 더 필요하지만 놓을 자리가 없다
   for (let i = 0; i < 10; i++) chatted(w, tbox, rs[0]!, rs[1]!, () => 0, 0, []);
   assert.equal(siteNeeded(w, tbox), "Dwelling");
