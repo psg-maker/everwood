@@ -35,7 +35,8 @@
 
 ## 그래픽 (Codex)
 - 요청서는 `docs/codex/REQUEST_graphics_v1.md`다.
-- 1단계 결과물로 보이는 `docs/sprites/codex_v3/`는 **커밋하지 않았다**. 회사 PC에만 있다.
+- 1단계 결과물은 `docs/sprites/codex_v3/`에 있다. 아직 검토하지 않았다. A·B안만 있고 C안은 없다.
+  - 다시 만드는 명령: `powershell -File docs/sprites/codex_v3/generate.ps1`
 - 다음 순서:
   1. 시안을 검토한다 (A/B 안, 조건 비교표).
   2. 시안 하나를 고른다.
