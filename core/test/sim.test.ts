@@ -7,7 +7,10 @@ import { utility, riseNeeds, temperature, utilityPolicy } from "../src/agent.ts"
 import { candidates } from "../src/rules.ts";
 import { crowdGrid, inTerritory, placeSite, type World } from "../src/world.ts";
 import { siteNeeded } from "../src/rules.ts";
+import { breedPens, canSlaughter, penAccepts } from "../src/livestock.ts";
 import { seededRng } from "../src/sim.ts";
+import { breakUp, chatted, greetCheck, moveIn, relOf, waitingCouples } from "../src/social.ts";
+import type { SimEvent } from "../src/world.ts";
 
 const tbox = loadTBox(JSON.parse(readFileSync(new URL("../tbox/semantic.json", import.meta.url), "utf8")));
 const screen = { w: 1920, h: 1080 };
@@ -17,14 +20,17 @@ const fingerprint = (sim: ReturnType<typeof createSim>) =>
   JSON.stringify([...sim.snapshot().residents.values()].map((r) => [r.x.toFixed(3), r.y.toFixed(3), r.task?.action, r.needs.map((n) => n.toFixed(4))]));
 
 function resident(over: Partial<Resident> = {}): Resident {
-  return { id: 1, sex: "M", personality: "Kind", x: 960, y: 540, needs: NEED_DIMS.map(() => 0), task: null, nextEvalAt: 0, held: false, droppedUntil: 0, ...over };
+  return { id: 1, sex: "M", personality: "Kind", x: 960, y: 540, needs: NEED_DIMS.map(() => 0), task: null, nextEvalAt: 0, held: false, droppedUntil: 0, stunnedUntil: 0, emotion: null, stage: "Adult", bornAt: 0, adultAt: 0, deathAt: 1e9, parents: [], reboundUntil: 0, invitedUntil: 0, greetUntil: 0, ...over };
 }
 function world(rs: Resident[]): World {
   return {
     screen,
     residents: new Map(rs.map((r) => [r.id, r])),
     buildings: new Map([[100, { id: 100, fn: "MainBuilding", x: 960, y: 540, complete: true, progress: 0 }]]),
+    animals: new Map(),
     nextId: 200,
+    time: 0,
+    relations: new Map(),
   };
 }
 
@@ -124,7 +130,7 @@ test("C3: 목적지는 문명 영역 안이고, 붐비는 칸(6명 이상)은 �
 });
 
 test("10분 실행: 모두 화면 안에 있고, 각자 여러 행동을 하며, 욕구가 무한히 쌓이지 않는다", () => {
-  const sim = createSim({ seed: 42, tbox, screen });
+  const sim = createSim({ seed: 42, tbox, screen, spawnResidents: false }); // 처음 6명만 본다 (막 나타난 주민은 행동이 적다)
   const seen = new Map<number, Set<string>>();
   for (let i = 0; i < 10 * 60 * 30; i++) {
     sim.step();
@@ -168,4 +174,189 @@ test("건축: 동시 부지는 최대 2곳, 가지 끝이 막히면 ±30°로 �
   const deg = Math.round((Math.atan2(p.y - 540, p.x - 960) * 180) / Math.PI);
   assert.equal(deg, 120);
   assert.equal(p.parent, 100);
+});
+
+// 가축 규칙 테스트용: 우리 하나가 있는 세계에 가축을 넣는다
+function animal(w: World, id: number, species: string, sex: "M" | "F", pen?: number) {
+  w.animals.set(id, { id, species, sex, x: 0, y: 0, pen, state: "graze", tx: 0, ty: 0, until: 0 });
+  return w.animals.get(id)!;
+}
+
+test("C9: 쌍이 있는 종에서만, 마지막 번식 쌍은 남기고 도축한다", () => {
+  const w = world([]);
+  const m = animal(w, 1, "Cow", "M"), f1 = animal(w, 2, "Cow", "F");
+  animal(w, 3, "Cow", "F");
+  assert.deepEqual([canSlaughter(w, m), canSlaughter(w, f1)], [false, true]); // 수1·암2 → 암컷만
+  w.animals.delete(3);
+  assert.deepEqual([canSlaughter(w, m), canSlaughter(w, f1)], [false, false]); // 수1·암1 → 둘 다 불가
+  const v = world([]);
+  const g = animal(v, 1, "Pig", "F"); animal(v, 2, "Pig", "F"); animal(v, 3, "Pig", "F");
+  assert.equal(canSlaughter(v, g), false); // 암3·수0 → 12-04 변경: 쌍이 없는 종은 도축하지 않는다 (번식을 기다린다)
+});
+
+test("C10: 우리는 한 종만, 수용량(10)까지만 받는다", () => {
+  const w = world([]);
+  const pen = { id: 50, fn: "Enclosure", x: 0, y: 0, complete: true, progress: 90 };
+  w.buildings.set(50, pen);
+  assert.equal(penAccepts(w, tbox, pen, "Cow"), true);
+  animal(w, 1, "Cow", "M", 50);
+  assert.equal(penAccepts(w, tbox, pen, "Pig"), false);
+  for (let i = 2; i <= 10; i++) animal(w, i, "Cow", "F", 50);
+  assert.equal(penAccepts(w, tbox, pen, "Cow"), false);
+});
+
+test("R14: 우리 안 암수가 있으면 번식하고, 쿨다운 동안은 다시 번식하지 않는다", () => {
+  const w = world([]);
+  w.buildings.set(50, { id: 50, fn: "Enclosure", x: 0, y: 0, complete: true, progress: 90 });
+  animal(w, 1, "Chicken", "M", 50); animal(w, 2, "Chicken", "F", 50);
+  const always = () => 0; // 확률 판정이 항상 성공하도록
+  assert.equal(breedPens(w, tbox, always, 100).length, 1);
+  assert.equal([...w.animals.values()].filter((a) => a.pen === 50 && a.species === "Chicken").length, 3);
+  assert.equal(breedPens(w, tbox, always, 100 + 59).length, 0); // 쿨다운 60초
+  assert.equal(breedPens(w, tbox, always, 100 + 60).length, 1);
+});
+
+test("R14·C10: 몰고 들어오는 중인 가축으로 자리가 차면 번식하지 않는다 (4× Runner가 잡은 11마리)", () => {
+  const w = world([]);
+  w.buildings.set(50, { id: 50, fn: "Enclosure", x: 0, y: 0, complete: true, progress: 90 });
+  animal(w, 1, "Cow", "M", 50);
+  for (let i = 2; i <= 9; i++) animal(w, i, "Cow", "F", 50);
+  const out = animal(w, 20, "Cow", "F");
+  const r = resident({ id: 9 });
+  r.task = { action: "Herd", x: 0, y: 0, building: 50, animal: out.id, stage: 1, effects: {}, phase: "walk", performLeft: 0 };
+  w.residents.set(9, r);
+  assert.equal(breedPens(w, tbox, () => 0, 100).length, 0);
+});
+
+test("식량 순환: 주민이 늘어 우리를 짓고, 가축을 몰고 도축해 화덕 재고가 생기며 먹는다", () => {
+  const sim = createSim({ seed: 42, tbox, screen });
+  let herded = false, stocked = false, ate = false;
+  for (let i = 0; i < 30 * 60 * 30 && !(herded && stocked && ate); i++) {
+    sim.step();
+    const s = sim.snapshot();
+    if ([...s.animals.values()].some((a) => a.pen !== undefined)) herded = true;
+    if ([...s.buildings.values()].some((b) => (b.stock ?? 0) > 0)) stocked = true;
+    if ([...s.residents.values()].some((r) => r.task?.action === "Eat" && r.task.phase === "perform")) ate = true;
+  }
+  assert.deepEqual({ herded, stocked, ate }, { herded: true, stocked: true, ate: true });
+});
+
+test("C9 경쟁 조건: 다른 주민이 이미 도축하러 데려가는 가축은 남은 수에서 뺀다", () => {
+  const w = world([]);
+  const m1 = animal(w, 1, "Cow", "M", 50), m2 = animal(w, 2, "Cow", "M", 50);
+  animal(w, 3, "Cow", "F", 50);
+  assert.equal(canSlaughter(w, m2), true);
+  const r = resident({ id: 9 });
+  r.task = { action: "Slaughter", x: 0, y: 0, building: 60, animal: m1.id, stage: 0, effects: {}, phase: "walk", performLeft: 0 };
+  w.residents.set(9, r);
+  assert.equal(canSlaughter(w, m2), false); // m1이 곧 사라지므로 m2가 마지막 수컷
+});
+
+test("우리 추가: 받아 줄 우리가 없는 방목 가축이 있으면 우리 부지를 하나 더 만든다", () => {
+  const w = world([]);
+  w.buildings.set(40, { id: 40, fn: "Hearth", x: 960, y: 636, complete: true, progress: 30, stock: 0 });
+  w.buildings.set(50, { id: 50, fn: "Enclosure", x: 1056, y: 540, complete: true, progress: 90 });
+  w.buildings.set(60, { id: 60, fn: "Butchery", x: 1152, y: 540, complete: true, progress: 60 });
+  animal(w, 1, "Cow", "M", 50);
+  assert.equal(siteNeeded(w, tbox), null); // 방목 가축 없음
+  animal(w, 2, "Cow", "F"); // 소 우리가 받아 준다
+  assert.equal(siteNeeded(w, tbox), null);
+  animal(w, 3, "Pig", "F"); // 돼지를 받을 우리가 없다
+  assert.equal(siteNeeded(w, tbox), "Enclosure");
+});
+
+test("충돌: 건물을 가로지르다 부딪히면 연출 동안 멈추고, 다혈질만 화난다 (R8)", () => {
+  const sim = createSim({ seed: 42, tbox, screen });
+  let bumps = 0;
+  const seen = new Set<number>();
+  for (let i = 0; i < 20 * 60 * 30; i++) {
+    sim.step();
+    const t = sim.snapshot().time;
+    for (const r of sim.snapshot().residents.values()) {
+      if (t >= r.stunnedUntil || seen.has(r.id * 100000 + Math.round(r.stunnedUntil))) continue;
+      seen.add(r.id * 100000 + Math.round(r.stunnedUntil));
+      bumps++;
+      assert.equal(r.emotion?.kind, r.personality === "HotTempered" ? "Angry" : "Hurt");
+    }
+  }
+  assert.ok(bumps > 0, "20분 동안 충돌이 없음");
+});
+
+test("연애 (C6): 친밀도가 기준을 넘은 성인 이성끼리 대화하면 확률로 연인이 되고, 이벤트는 한 번만 나온다", () => {
+  const a = resident({ id: 1, sex: "M" }), b = resident({ id: 2, sex: "F" }), c = resident({ id: 3, sex: "M" });
+  const w = world([a, b, c]), ev: SimEvent[] = [];
+  const always = () => 0; // 확률 판정 항상 통과
+  chatted(w, tbox, a, c, always, 0, ev); // 동성: 친밀도만 오른다
+  for (let i = 0; i < 10; i++) chatted(w, tbox, a, b, always, i, ev);
+  assert.equal(a.partner, 2); assert.equal(b.partner, 1);
+  assert.equal(relOf(w, 1, 2)!.kind, "Romance");
+  assert.equal(relOf(w, 1, 3)!.kind, "Acquaintance");
+  assert.deepEqual(ev, [{ type: "RomanceStarted", a: 1, b: 2 }]);
+});
+
+test("이별: 한 명은 집을 나가고 둘 다 재연애 쿨다운 동안 연애하지 않는다", () => {
+  const a = resident({ id: 1, sex: "M", home: 100 }), b = resident({ id: 2, sex: "F", home: 100 });
+  const w = world([a, b]), ev: SimEvent[] = [];
+  const always = () => 0;
+  for (let i = 0; i < 10; i++) chatted(w, tbox, a, b, always, 0, ev);
+  breakUp(w, tbox, a, b, "User", always, 0, ev);
+  assert.equal(a.partner, undefined); assert.equal(b.partner, undefined);
+  assert.equal([a.home, b.home].filter((h) => h === undefined).length, 1);
+  chatted(w, tbox, a, b, always, 10, ev);
+  assert.equal(a.partner, undefined, "쿨다운 중 재연애");
+  chatted(w, tbox, a, b, always, tbox.relationship.rebondCooldownSec + 1, ev);
+  assert.equal(a.partner, 2);
+});
+
+test("동거: 빈 완공 집에 대기 커플이 들어가고, 부지 주인 커플이 먼저다", () => {
+  const rs = [1, 2, 3, 4].map((id) => resident({ id, sex: id % 2 ? "M" : "F" }));
+  const w = world(rs), ev: SimEvent[] = [];
+  for (let i = 0; i < 10; i++) { chatted(w, tbox, rs[0]!, rs[1]!, () => 0, 0, ev); chatted(w, tbox, rs[2]!, rs[3]!, () => 0, 0, ev); }
+  assert.equal(waitingCouples(w).length, 2);
+  w.buildings.set(70, { id: 70, fn: "Dwelling", x: 900, y: 540, complete: true, progress: 0, owners: [3, 4] });
+  moveIn(w);
+  assert.equal(rs[2]!.home, 70); assert.equal(rs[3]!.home, 70); assert.equal(rs[0]!.home, undefined);
+  assert.equal(waitingCouples(w).length, 1);
+});
+
+test("연인 인사: 가까이 있는 연인이 둘 다 한가하면 멈춰 인사하고, 일하는 중이면 안 한다", () => {
+  const a = resident({ id: 1, sex: "M" }), b = resident({ id: 2, sex: "F", x: 980 });
+  const w = world([a, b]);
+  for (let i = 0; i < 10; i++) chatted(w, tbox, a, b, () => 0, 0, []);
+  b.task = { action: "Build", x: 0, y: 0, effects: {}, phase: "walk", performLeft: 0 };
+  greetCheck(w, tbox, 0);
+  assert.equal(a.greetUntil, 0);
+  b.task = null;
+  greetCheck(w, tbox, 0);
+  assert.equal(a.greetUntil, tbox.relationship.greetDurationSec);
+  assert.equal(b.greetUntil, tbox.relationship.greetDurationSec);
+});
+
+test("세월 4×: 연애·출생·성장·수명 사망이 일어나고 인구 상한을 지킨다", () => {
+  // shortcut: 기본값(대화당 0.15)으로는 60분 안에 연애가 없다 (12-04 측정, 튜닝 과제). 흐름 검증만 하려고 상승량을 올린다
+  const raw = JSON.parse(readFileSync(new URL("../tbox/semantic.json", import.meta.url), "utf8"));
+  raw.relationship.affinityPerChat = 0.5;
+  raw.birth.chancePerAffinity = 1;
+  const sim = createSim({ seed: 1, tbox: loadTBox(raw), screen }); // seed 1: 11분 연애, 12분 출생 (12-04 측정)
+  sim.command({ type: "setLifeScale", scale: 3 }); // 허용 밖 값은 무시
+  assert.equal(sim.snapshot().lifeScale, 1);
+  sim.command({ type: "setLifeScale", scale: 4 });
+  const seen: Record<string, number> = {};
+  let grown = 0;
+  const babies = new Set<number>();
+  for (let i = 0; i < 20 * 60 * 30; i++) {
+    sim.step();
+    for (const e of sim.takeEvents()) seen[e.type] = (seen[e.type] ?? 0) + 1;
+    if (i % 30) continue;
+    for (const r of sim.snapshot().residents.values()) {
+      if (r.stage === "Baby") babies.add(r.id);
+      else if (babies.delete(r.id)) grown++;
+    }
+    assert.ok(sim.snapshot().residents.size <= tbox.population.max);
+  }
+  assert.ok(seen.RomanceStarted! > 0, "연애 없음");
+  assert.ok(seen.Died! > 0, "수명 사망 없음");
+  assert.ok(seen.Born! > 0, "출생 없음");
+  assert.ok(grown > 0, "성장 없음");
+  assert.equal(sim.takeEvents().length, 0); // 읽으면 비운다
 });

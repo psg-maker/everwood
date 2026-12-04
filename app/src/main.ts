@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 // view (HLD 3절): Core 스냅샷을 읽어 그리기만 한다. 상태 변경은 command로만 보낸다.
 import { getCurrentWindow, cursorPosition } from "@tauri-apps/api/window";
-import { createSim, loadTBox, DT, type Building, type Resident } from "@everwood/core";
+import { createSim, loadTBox, DT, type Animal, type Building, type Resident } from "@everwood/core";
 import semantic from "@everwood/core/tbox/semantic.json";
 import presentation from "@everwood/core/tbox/presentation.json";
 
@@ -30,7 +30,14 @@ for (const [path, url] of Object.entries(urls)) {
   img.src = url;
   images.set(path.slice(path.lastIndexOf("/resident_") + 10, -4), img); // "male_timid_blue_walk"
 }
-const personalities = presentation.personalities as Record<string, { sprite: string }>;
+const personalities = presentation.personalities as Record<string, { sprite: string; shirt: string[] }>;
+// 아이콘 heart_big·heart_small·heart_broken·anger (ANIMATION_SPEC). 위치와 떠오르기는 코드가 정한다
+const icons = new Map<string, HTMLImageElement>();
+for (const [path, url] of Object.entries(import.meta.glob<string>("./assets/icons/*.png", { eager: true, import: "default" }))) {
+  const img = new Image();
+  img.src = url;
+  icons.set(path.slice(path.lastIndexOf("/icon_") + 6, -4), img);
+}
 const strip = (r: Readonly<Resident>, tag: string) =>
   images.get(`${r.sex === "M" ? "male" : "female"}_${personalities[r.personality]!.sprite}_${tag}`)!;
 
@@ -46,6 +53,8 @@ function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; fra
   }
   if (r.task?.action === "Socialize" && r.task.phase === "perform") return loop("talk", 4, 4);
   if (r.task?.action === "Build" && r.task.phase === "perform") return loop("build", 6, 4);
+  if (r.task?.action === "Slaughter" && r.task.stage === 2) return loop("carry", 8, 4); // 고기 들고 화덕으로
+  if ((r.task?.action === "Feed" || r.task?.action === "Herd") && r.task.phase === "perform") return loop("feed", 4, 4);
   if (r.task?.phase === "walk" && !r.held) {
     // 걷기 4박: 기본 → 왼다리 → 기본 → 오른다리, 8fps. 다리를 든 박자에 몸 1px 위로
     const beat = Math.floor(t * 8 + hash(r.id, 0) * 4) % 4;
@@ -56,7 +65,7 @@ function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; fra
   if (phase % 4 < 0.15) return { img: strip(r, "idle"), frame: 1, lift: 0 };
   const h = hash(r.id, Math.floor(t / 3) + 2);
   return { img: strip(r, "idle"), frame: h < 0.125 ? 2 : h < 0.25 ? 3 : 0, lift: 0 };
-  // shortcut: feed·carry·childcare·충돌 반응은 그 행동이 생기면 여기 더한다
+  // shortcut: childcare·충돌 반응(rub_head 등) 그림이 아직 없다 (REQUEST 미요청). 지금은 idle로 보인다. Childcare는 집 안이라 숨겨진다
 }
 
 // 건물 안에서 하는 행동(쉬기 등)을 하는 동안은 건물 안에 들어간 것으로 보고 그리지 않는다
@@ -73,7 +82,7 @@ const drawOrder = () =>
 
 // 커서 아래 주민. 나중에 그린(앞에 있는) 것부터 찾는다. 판정 기준은 그려진 스프라이트 사각형 (HLD 3절)
 function pick(x: number, y: number): Readonly<Resident> | undefined {
-  const rs = drawOrder();
+  const rs = drawOrder().filter((p) => p.r.stage !== "Baby"); // shortcut: 아기 들기는 PRD 미정이라 막아 둔다. 정해지면 아기 그림 크기로 판정
   for (let i = rs.length - 1; i >= 0; i--) {
     const p = rs[i]!;
     if (x >= p.x - W / 2 && x < p.x + W / 2 && y >= p.y - H && y < p.y) return p.r;
@@ -92,6 +101,12 @@ function drawBuilding(b: Readonly<Building>, t: number) {
     ctx.fillStyle = "#e0c060"; ctx.fillRect(x - 15, y + 10, Math.round(30 * p), 3);
     return;
   }
+  if (b.fn === "Enclosure") {
+    // 울타리: 사각형 테두리
+    ctx.strokeStyle = "#8a5a3a"; ctx.lineWidth = 2;
+    ctx.strokeRect(x - tbox.livestock.penRoamPx - 8, y - tbox.livestock.penRoamPx - 8, (tbox.livestock.penRoamPx + 8) * 2, (tbox.livestock.penRoamPx + 8) * 2);
+    return;
+  }
   if (b.fn === "Hearth") {
     // 돌 둘레 + 깜빡이는 불
     ctx.fillStyle = "#777";
@@ -99,11 +114,68 @@ function drawBuilding(b: Readonly<Building>, t: number) {
     const f = Math.floor(t * 6) % 2;
     ctx.fillStyle = "#e8883a"; ctx.fillRect(x - 3, y - 7 - f, 6, 7 + f);
     ctx.fillStyle = "#f0d060"; ctx.fillRect(x - 1, y - 4, 2, 4);
+    ctx.fillStyle = "#fff"; ctx.font = "10px monospace"; ctx.fillText(`고기 ${b.stock ?? 0}`, x - 16, y + 18); // 재고 (임시 표시)
     return;
   }
   if (b.fn !== "MainBuilding") { ctx.fillStyle = "#7a5a3a"; ctx.fillRect(x - 12, y - 10, 24, 18); return; } // 아직 그림 없는 건물
   drawHut(x, y);
 }
+// shortcut: 가축 그림(REQUEST_v11) 전 임시 도형. 옆모습 크기 [제안] 소 24×16 · 돼지 16×12 · 닭 10×10, 기준 = 발 중앙
+const ANIMAL_LOOK: Record<string, { w: number; h: number; body: string; spot: string }> = {
+  Cow: { w: 24, h: 16, body: "#f2f0ea", spot: "#3a2a22" },
+  Pig: { w: 16, h: 12, body: "#f0a8b0", spot: "#c07080" },
+  Chicken: { w: 10, h: 10, body: "#fafafa", spot: "#d04848" },
+};
+function drawAnimal(a: Readonly<Animal>, t: number) {
+  const k = ANIMAL_LOOK[a.species] ?? ANIMAL_LOOK.Cow!;
+  const bob = a.state === "wander" && Math.floor(t * 6 + a.id) % 2 ? 1 : 0;
+  const x = Math.round(a.x - k.w / 2), y = Math.round(a.y - k.h) - bob;
+  const lowered = a.state === "rest" ? 3 : 0;
+  ctx.fillStyle = k.body; ctx.fillRect(x, y + 2 + lowered, k.w, k.h - 4 - lowered);
+  ctx.fillStyle = k.spot; ctx.fillRect(x + k.w - 5, y + (a.state === "graze" ? 5 : 0) + lowered, 5, 5); // 머리. 풀 뜯을 때 내린다
+  if (a.state !== "rest") { ctx.fillStyle = "#3a2a22"; ctx.fillRect(x + 2, y + k.h - 2, 2, 2); ctx.fillRect(x + k.w - 5, y + k.h - 2, 2, 2); }
+}
+// shortcut: 아기 그림(3차, 크기 미정) 전 임시 도형 8×10. 기준 = 발 중앙, 셔츠는 성격색
+function drawBaby(r: Readonly<Resident>, x: number, y: number, t: number) {
+  const bob = Math.floor(t * 4 + hash(r.id, 0) * 2) % 2;
+  const bx = Math.round(x) - 3, by = Math.round(y) - 10 - bob;
+  ctx.fillStyle = personalities[r.personality]!.shirt[0]!; ctx.fillRect(bx, by + 5, 6, 5);
+  ctx.fillStyle = "#f0c8a0"; ctx.fillRect(bx + 1, by, 4, 5);
+}
+
+// 일회성 연출 (takeEvents). 연애 시작 = 두 주민 사이 큰 하트, 이별 = 깨진 하트, 출생 = 아기 위 작은 하트, 모두 2초 떠오르기
+const FX_SEC = 2;
+const fx: { icon: string; ids: number[]; start: number }[] = [];
+const graves: { x: number; y: number; until: number }[] = []; // 실제 시간 graveVisibleSec 동안 (배속 무관)
+function takeEvents(t: number) {
+  for (const e of sim.takeEvents()) {
+    if (e.type === "RomanceStarted") fx.push({ icon: "heart_big", ids: [e.a, e.b], start: t });
+    else if (e.type === "Breakup") fx.push({ icon: "heart_broken", ids: [e.a, e.b], start: t });
+    else if (e.type === "Born") fx.push({ icon: "heart_small", ids: [e.id], start: t });
+    else if (e.type === "Died") graves.push({ x: e.x, y: e.y, until: t + presentation.graveVisibleSec });
+  }
+}
+function drawIcon(name: string, x: number, y: number) {
+  const img = icons.get(name)!;
+  ctx.drawImage(img, Math.round(x - img.width / 2), Math.round(y - img.height));
+}
+function drawFx(t: number) {
+  for (let i = fx.length - 1; i >= 0; i--) {
+    const f = fx[i]!;
+    const at = f.ids.map((id) => sim.snapshot().residents.get(id)).filter((r) => r && !inside(r)).map((r) => posOf(r!));
+    if (t - f.start > FX_SEC || !at.length) { fx.splice(i, 1); continue; }
+    const x = at.reduce((s, p) => s + p.x, 0) / at.length, y = Math.min(...at.map((p) => p.y));
+    drawIcon(f.icon, x, y - H - 2 - (t - f.start) * 4); // 초당 4px 떠오른다
+  }
+}
+function drawGraves(t: number) {
+  for (let i = graves.length - 1; i >= 0; i--) {
+    const g = graves[i]!;
+    if (t >= g.until) { graves.splice(i, 1); continue; }
+    ctx.fillStyle = "#6a4a2a"; ctx.fillRect(Math.round(g.x) - 3, Math.round(g.y) - 3, 6, 3); // 6×3px 흙무덤
+  }
+}
+
 function drawHut(x: number, y: number) {
   ctx.fillStyle = "#7a5a3a";
   ctx.fillRect(x - 24, y - 8, 48, 24);
@@ -131,11 +203,18 @@ function loop(now: number) {
 
   ctx.clearRect(0, 0, stage.width, stage.height);
   const t = sim.snapshot().time;
+  takeEvents(t);
   for (const b of sim.snapshot().buildings.values()) drawBuilding(b, t);
+  drawGraves(t);
+  for (const a of sim.snapshot().animals.values()) drawAnimal(a, t); // shortcut: 주민과 y 정렬을 합치지 않았다. 가축이 늘 주민 뒤에 그려진다
   for (const { r, x, y } of drawOrder()) {
+    if (r.stage === "Baby") { drawBaby(r, x, y, t); continue; }
     const { img, frame, lift } = frameOf(r, t);
     ctx.drawImage(img, frame * 16, 0, 16, 24, Math.round(x - W / 2), Math.round(y - H) - lift * SCALE, W, H);
+    if (t < r.greetUntil) drawIcon("heart_small", x, y - H - 1); // 연인 인사 (양쪽에 작은 하트 2초)
+    else if (r.emotion?.kind === "Angry") drawIcon("anger", x + 6, y - H + 2); // R8 화남 (머리 오른쪽 위)
   }
+  drawFx(t);
 
   if (now - lastReport > 2000) {
     const sorted = [...gaps].sort((a, b) => a - b);
@@ -143,11 +222,12 @@ function loop(now: number) {
     const fps = gaps.length / ((now - lastReport) / 1000);
     const counts = new Map<string, number>();
     for (const r of sim.snapshot().residents.values()) {
-      const k = r.held ? "Held" : r.task ? r.task.action + (r.task.phase === "walk" ? "→" : "") : "-";
+      const k = r.stage === "Baby" ? "Baby" : r.held ? "Held" : r.task ? r.task.action + (r.task.phase === "walk" ? "→" : "") : "-";
       counts.set(k, (counts.get(k) ?? 0) + 1);
     }
     document.querySelector("#hud")!.textContent =
       `fps ${fps.toFixed(1)} | p95 ${p95.toFixed(1)}ms | 통과 ${passThrough ? "ON" : "OFF"} | ` +
+      `커플 ${[...sim.snapshot().relations.values()].filter((x) => x.kind === "Romance").length} | ` +
       [...counts].map(([k, v]) => `${k} ${v}`).join(" · ");
     gaps.length = 0;
     lastReport = now;

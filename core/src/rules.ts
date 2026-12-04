@@ -1,6 +1,8 @@
 // 하드 제약(C*)과 행동 후보 생성 (HLD 3절 rules). "해도 되는가"만 정한다. "얼마나 하고 싶은가"는 agent.
-import type { NeedMap, TBox } from "./ontology/tbox.ts";
-import { cellKey, dist, inTerritory, territoryPoint, type Rng, type World, type Resident } from "./world.ts";
+import { NEED_DIMS, type NeedMap, type TBox } from "./ontology/tbox.ts";
+import { cellKey, dist, inTerritory, territoryPoint, type Building, type Rng, type World, type Resident } from "./world.ts";
+import { canSlaughter, penAccepts, penAnimals } from "./livestock.ts";
+import { relOf, waitingCouples } from "./social.ts";
 
 export interface Candidate {
   action: string;
@@ -9,15 +11,59 @@ export interface Candidate {
   effects: NeedMap;
   building?: number;
   targetResident?: number;
+  animal?: number;
+  bonus?: number; // 규칙이 더하는 점수 (연인의 귀가 초대)
 }
 
-// 건물 행동마다 추가 조건. 여기 없는 건물 행동(GoHomeTogether·Childcare·Feed·Herd·Slaughter)은
-// 연인·아기·가축이 생기는 6단계 전까지 후보가 되지 않는다.
+const livesWithPartner = (w: World, r: Resident, b: number) => r.home === b && r.partner !== undefined && w.residents.get(r.partner)?.home === b;
+const hasBabyAt = (w: World, b: number) => [...w.residents.values()].some((o) => o.stage === "Baby" && o.home === b);
+
+// 건물 행동마다 추가 조건
 const buildingActionAllowed: Record<string, (w: World, r: Resident, bId: number) => boolean> = {
   Rest: (w, r, b) => homeOk(w, r, b),
   SeekShelter: (w, r, b) => homeOk(w, r, b),
-  Eat: () => true, // shortcut: 화덕 재고 0이면 제외하는 규칙은 재고가 생기는 6단계에서 넣는다
+  // 재고 0이면 제외 → 도축·몰기 점수가 상대적으로 오른다 (3.7 가축). 이미 먹으러 가는 주민 몫은 예약된 것으로 뺀다:
+  // 안 빼면 고기 10인분이 들어올 때 배고픈 주민 전원이 하던 일을 멈추고 몰려가 대부분 헛걸음한다 (떨림의 주원인이었다)
+  Eat: (w, r, b) => {
+    let reserved = 0;
+    for (const o of w.residents.values()) if (o.id !== r.id && o.task?.action === "Eat" && o.task.building === b) reserved++;
+    return (w.buildings.get(b)!.stock ?? 0) - reserved >= 1;
+  },
+  Feed: (w, _r, b) => penAnimals(w, b).length > 0,
+  GoHomeTogether: (w, r, b) => livesWithPartner(w, r, b), // 같은 집에 사는 연인과 함께 귀가 (FR-15: 벡터로 고르는 자율 행동)
+  Childcare: (w, r, b) => r.home === b && hasBabyAt(w, b),
 };
+
+// 이미 누가 데려가거나 데려가려는 가축은 다른 주민의 후보에서 뺀다
+const claimed = (w: World) => {
+  const s = new Set<number>();
+  for (const o of w.residents.values()) if (o.task?.animal !== undefined) s.add(o.task.animal);
+  return s;
+};
+
+// Herd: 이 우리가 받을 수 있는 방목 가축 중 가장 가까운 것에게 간다 (C10)
+function herdTarget(w: World, tbox: TBox, r: Resident, pen: Building): { x: number; y: number; animal: number } | null {
+  const taken = claimed(w);
+  let best: { x: number; y: number; animal: number } | null = null, bd = Infinity;
+  for (const a of w.animals.values()) {
+    if (a.pen !== undefined || a.ledBy !== undefined || taken.has(a.id) || !penAccepts(w, tbox, pen, a.species)) continue;
+    const d = dist(r.x, r.y, a.x, a.y);
+    if (d < bd) { bd = d; best = { x: a.x, y: a.y, animal: a.id }; }
+  }
+  return best;
+}
+
+// Slaughter: 화덕이 있고, C9를 지키며 잡을 수 있는 우리 안 가축이 있을 때. 먼저 그 우리로 간다
+function slaughterTarget(w: World): { x: number; y: number; animal: number } | null {
+  if (![...w.buildings.values()].some((b) => b.fn === "Hearth" && b.complete)) return null;
+  const taken = claimed(w);
+  for (const a of w.animals.values()) {
+    if (a.pen === undefined || a.ledBy !== undefined || taken.has(a.id) || !canSlaughter(w, a)) continue;
+    const pen = w.buildings.get(a.pen)!;
+    return { x: pen.x, y: pen.y, animal: a.id };
+  }
+  return null;
+}
 // 집(Dwelling)은 자기 집만 쓴다. 움막·화덕은 공용 (U6)
 const homeOk = (w: World, r: Resident, bId: number) => w.buildings.get(bId)!.fn !== "Dwelling" || r.home === bId;
 
@@ -35,20 +81,28 @@ export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: M
   // C3: 목적지는 영역 안이고, 붐비는 칸(주민 ≥ crowdMax)이 아니어야 한다. 건물 목적지는 capacity로 따로 막는다
   const pointOk = (x: number, y: number) => inTerritory(w, tbox, x, y) && (crowd.get(cellKey(x, y, crowdCellPx)) ?? 0) < crowdMax;
 
-  const others = [...w.residents.values()].filter((o) => o.id !== r.id && !o.held); // C5: 들린 주민은 상대 불가
+  // C5: 들리거나 충돌 연출 중인 주민은 상대 불가. C14: 아기는 대화·곁에 머물기 대상이 아니다
+  const others = [...w.residents.values()].filter((o) => o.id !== r.id && o.stage === "Adult" && !o.held && w.time >= o.stunnedUntil);
   for (const a of tbox.actions.values()) {
     if (a.needsBuilding || !a.effects) continue; // Idle은 agent가 따로 다룬다
     let p: { x: number; y: number; target?: number } | null = null;
     if (a.id === "Wander") p = territoryPoint(w, tbox, rng, false);
     else if (a.id === "Explore") p = territoryPoint(w, tbox, rng, true);
     else if (a.id === "Socialize" && others.length) {
-      const o = others[Math.floor(rng() * others.length)]!; // shortcut: 친밀도 가중(1 + 친밀도×2)은 관계가 생기는 6단계에서
+      // 대화 상대는 가중치 1 + 친밀도 × partnerWeightPerAffinity로 뽑는다 (아는 사이끼리 다시 만나는 경향, B1)
+      const ws = others.map((o) => 1 + (relOf(w, r.id, o.id)?.affinity ?? 0) * tbox.relationship.partnerWeightPerAffinity);
+      let x = rng() * ws.reduce((s, v) => s + v, 0), i = 0;
+      while (i < ws.length - 1 && (x -= ws[i]!) >= 0) i++;
+      const o = others[i]!;
       p = { x: o.x, y: o.y, target: o.id };
-    } else if (a.id === "StayNear" && others.length) {
-      // shortcut: '아는 주민' 대신 가장 가까운 주민. 관계(Acquaintance)가 생기는 6단계에서 바꾼다
-      let best = others[0]!;
-      for (const o of others) if (dist(r.x, r.y, o.x, o.y) < dist(r.x, r.y, best.x, best.y)) best = o;
-      p = { x: best.x, y: best.y, target: best.id };
+    } else if (a.id === "StayNear") {
+      // 아는 주민(친밀도 > 0) 중 가장 가까운 주민 곁 (4절 안전 행동)
+      let best: Resident | undefined;
+      for (const o of others) {
+        if (!((relOf(w, r.id, o.id)?.affinity ?? 0) > 0)) continue;
+        if (!best || dist(r.x, r.y, o.x, o.y) < dist(r.x, r.y, best.x, best.y)) best = o;
+      }
+      if (best) p = { x: best.x, y: best.y, target: best.id };
     }
     if (p && pointOk(p.x, p.y)) out.push({ action: a.id, x: p.x, y: p.y, effects: a.effects, targetResident: p.target });
   }
@@ -57,9 +111,21 @@ export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: M
     const fn = tbox.buildings.get(b.fn)!;
     if (occupants(w, b.id) - (r.task?.building === b.id ? 1 : 0) >= fn.capacity) continue;
     // 건설 중 부지는 Build 후보만 준다. 효과는 buildEffects (자기 집 보너스는 집 주인이 생기는 연애 단계에서)
-    if (!b.complete) { out.push({ action: "Build", x: b.x, y: b.y, effects: tbox.buildEffects, building: b.id }); continue; }
+    if (!b.complete) {
+      // 자기 집을 지으면 생산 + 가정 보너스 (U6). TBox 로드 때 합이 상한 이하인지 검사했다
+      const own = b.owners?.includes(r.id) && fn.buildBonusForOwner;
+      const effects = own ? sumNeeds(tbox.buildEffects, fn.buildBonusForOwner!) : tbox.buildEffects;
+      out.push({ action: "Build", x: b.x, y: b.y, effects, building: b.id });
+      continue;
+    }
     for (const [act, eff] of Object.entries(fn.affords)) {
-      if (buildingActionAllowed[act]?.(w, r, b.id)) out.push({ action: act, x: b.x, y: b.y, effects: eff, building: b.id });
+      if (act === "Herd" || act === "Slaughter") {
+        const t = act === "Herd" ? herdTarget(w, tbox, r, b) : slaughterTarget(w);
+        if (t) out.push({ action: act, x: t.x, y: t.y, effects: eff, building: b.id, animal: t.animal });
+      } else if (buildingActionAllowed[act]?.(w, r, b.id)) {
+        const bonus = act === "GoHomeTogether" && w.time < r.invitedUntil ? tbox.relationship.inviteBonus : undefined;
+        out.push({ action: act, x: b.x, y: b.y, effects: eff, building: b.id, bonus });
+      }
     }
   }
   return out;
@@ -73,6 +139,19 @@ export function siteNeeded(w: World, tbox: TBox): string | null {
   if (count("Hearth") === 0) return "Hearth";
   if (w.residents.size >= tbox.livestock.firstPenPopulation && count("Enclosure") === 0) return "Enclosure";
   if (count("Enclosure", true) > 0 && count("Butchery") === 0) return "Butchery";
-  // shortcut: 집 부지(빈 집 < 동거 대기 커플)는 연애가 생기는 단계에서 넣는다
+  // 12-04 추가: 받아 줄 우리가 없는 방목 가축이 있으면 우리를 하나 더 (우리 1곳 = 한 종, C10). 짓는 중인 우리가 있으면 기다린다
+  const pens = bs.filter((b) => b.fn === "Enclosure");
+  if (pens.length && pens.every((p) => p.complete) &&
+      [...w.animals.values()].some((a) => a.pen === undefined && !pens.some((p) => penAccepts(w, tbox, p, a.species)))) return "Enclosure";
+  // 빈 집(부지 포함) 수가 동거 대기 커플 수보다 적으면 집 부지 (U8). 집 수 상한 maxDwellings
+  const lived = new Set([...w.residents.values()].map((r) => r.home));
+  const emptyHomes = bs.filter((b) => b.fn === "Dwelling" && !lived.has(b.id)).length;
+  if (emptyHomes < waitingCouples(w).length && count("Dwelling") < tbox.population.maxDwellings) return "Dwelling";
   return null;
+}
+
+function sumNeeds(a: NeedMap, b: NeedMap): NeedMap {
+  const out: NeedMap = { ...a };
+  for (const d of NEED_DIMS) if (b[d] !== undefined) out[d] = (out[d] ?? 0) + b[d]!;
+  return out;
 }

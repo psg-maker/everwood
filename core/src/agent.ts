@@ -34,13 +34,13 @@ export function utility(tbox: TBox, w: World, r: Resident, c: Candidate, isCurre
   NEED_DIMS.forEach((d, i) => { dot += s[i]! * (c.effects[d] ?? 0); });
   const d = Math.hypot(c.x - r.x, c.y - r.y) / Math.hypot(w.screen.w, w.screen.h);
   const cost = tbox.tuning.distanceCost * p.costCoef.distance * (1 + s[REST]!) * d;
-  return dot - cost + (isCurrent ? tbox.tuning.keepBonus * p.costCoef.keep : 0);
+  return dot - cost + (isCurrent ? tbox.tuning.keepBonus * p.costCoef.keep : 0) + (c.bonus ?? 0);
 }
 
-// 규칙으로 온도 보정: 겁 많음 ∧ 안전 n > 0.8 → 0 (가장 급한 것만). 화남 +0.05는 감정이 생기는 6단계에서
+// 규칙으로 온도 보정: 겁 많음 ∧ 안전 n > 0.8 → 0 (가장 급한 것만), 화남 → +0.05
 export function temperature(tbox: TBox, r: Resident): number {
   if (r.personality === "Timid" && r.needs[SAFETY]! > 0.8) return 0;
-  return tbox.personalities.get(r.personality)!.temperature;
+  return tbox.personalities.get(r.personality)!.temperature + (r.emotion?.kind === "Angry" ? tbox.tuning.angryTemperatureBonus : 0);
 }
 
 // §09 비교 실험 교체 지점 (HLD 8절). 고른 후보의 번호를 돌려준다

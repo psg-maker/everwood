@@ -3,5 +3,5 @@
 // 외부 경계는 createSim / step / snapshot / command 네 개다 (HLD 2·6절).
 export * from "./ontology/tbox.ts";
 export { createSim, seededRng, DT, type Sim, type Snapshot, type Command, type SimOptions } from "./sim.ts";
-export type { Resident, Building, Task } from "./world.ts";
+export type { Resident, Building, Task, Animal } from "./world.ts";
 export type { DecisionPolicy } from "./agent.ts";

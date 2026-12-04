@@ -20,6 +20,9 @@ export interface Tuning {
   actionDurationSec: number; // 목적지 도착 후 수행 시간 기본값. 효과는 수행이 끝날 때 한 번에 준다 (총량 기준)
   reachPx: number; // 다른 주민을 따라갈 때 이 거리 안이면 도착
   droppedSec: number; // 놓인 뒤 철푸덕 → 일어나기 시간. 이 동안 자율 행동 없음
+  footprintPx: number; // 건물 점유 영역 반지름. 걷다 이 원에 들어서면 충돌 판정 (3.7.1)
+  stunnedSec: number; // 충돌 연출 시간 (C2)
+  emotionSec: number; // 충돌 뒤 화남·아픔 지속 기본값. 화남은 성격 angerDuration을 곱한다
   buildingSpacingPx: number; // 부모 건물에서 새 부지까지 거리. 건물끼리 최소 간격은 이 값의 절반 (점유 영역 대신)
   maxConcurrentSites: number; // 동시에 짓는 부지 수 상한 (U8)
   branchAngleDeg: Record<string, number>; // 마인드맵 가지 방향. 0 = 오른쪽, 90 = 아래 (화면 좌표)
@@ -60,6 +63,11 @@ export interface LivestockRules {
   spawnIntervalSec: number;
   maxTotal: number;
   firstPenPopulation: number;
+  speedPxPerSec: number; // 가축 걷기 속도
+  stateMinSec: number; // FSM 상태(배회·풀 뜯기·쉬기) 하나의 지속 시간 범위
+  stateMaxSec: number;
+  wanderPx: number; // 방목 가축이 한 번에 걷는 최대 거리
+  penRoamPx: number; // 우리 안 가축이 우리 중심에서 벗어나는 최대 거리
 }
 export interface RelationshipRules {
   affinityPerChat: number;
@@ -75,6 +83,8 @@ export interface RelationshipRules {
   greetDistancePx: number; // 연인 인사: 우연히 이 거리 안으로 마주치면 2초 하트 (FR-14와 별개)
   greetDurationSec: number;
   greetCooldownSec: number;
+  inviteSec: number; // GoHomeTogether 초대가 유효한 시간 (3.7 출생: 한쪽이 고르면 상대 귀가 점수를 올린다)
+  inviteBonus: number; // 초대받은 동안 상대의 GoHomeTogether 점수에 더하는 값
 }
 export interface LifeTimeRules {
   scaleOptions: number[]; // 세월 배속 단계. 성장·수명·생성·번식·출생 타이머에만 곱한다
@@ -93,6 +103,8 @@ export interface PopulationRules {
   spawnIntervalSec: number;
   minSexRatio: number;
   maxDwellings: number;
+  babyRoamPx: number; // 아기는 집(없으면 움막) 중심에서 이 거리 안만 다닌다 (C14)
+  babySpeedPxPerSec: number;
 }
 export interface TBox {
   tuning: Tuning;
@@ -164,7 +176,7 @@ export function loadTBox(raw: unknown): TBox {
   const needs = list(root.needs, "needs");
   if (needs.join() !== NEED_DIMS.join()) err("needs", `코드의 차원 [${NEED_DIMS.join(", ")}]과 다름`);
 
-  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "buildingSpacingPx", "maxConcurrentSites", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
+  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "footprintPx", "stunnedSec", "emotionSec", "buildingSpacingPx", "maxConcurrentSites", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
   const s = obj(t.safety, "tuning.safety", ["collision", "lifted", "calmPerSec"]);
   const tuning: Tuning = {
     effectsSumMax: num(t.effectsSumMax, "tuning.effectsSumMax", 0.0001),
@@ -181,6 +193,9 @@ export function loadTBox(raw: unknown): TBox {
     actionDurationSec: num(t.actionDurationSec, "tuning.actionDurationSec"),
     reachPx: num(t.reachPx, "tuning.reachPx", 1),
     droppedSec: num(t.droppedSec, "tuning.droppedSec"),
+    footprintPx: num(t.footprintPx, "tuning.footprintPx", 1),
+    stunnedSec: num(t.stunnedSec, "tuning.stunnedSec"),
+    emotionSec: num(t.emotionSec, "tuning.emotionSec"),
     buildingSpacingPx: num(t.buildingSpacingPx, "tuning.buildingSpacingPx", 1),
     maxConcurrentSites: num(t.maxConcurrentSites, "tuning.maxConcurrentSites", 1),
     branchAngleDeg: Object.fromEntries(Object.entries(isObj(t.branchAngleDeg) ? t.branchAngleDeg : (err("tuning.branchAngleDeg", "객체가 아님"), {})).filter(([k]) => !k.startsWith("_")).map(([k, v]) => [k, num(v, `tuning.branchAngleDeg.${k}`, -360, 360)])),
@@ -283,7 +298,7 @@ export function loadTBox(raw: unknown): TBox {
   const buildEffects = needMap(root.buildEffects, "buildEffects");
   for (const b of buildings.values()) capCheck(sumMaps(buildEffects, b.buildBonusForOwner ?? {}), `Build(${b.id}, 자기 건물)`);
 
-  const l = obj(root.livestock, "livestock", ["species", "meatYield", "breedIntervalSec", "breedChance", "breedCooldownSec", "spawnIntervalSec", "maxTotal", "firstPenPopulation"]);
+  const l = obj(root.livestock, "livestock", ["species", "meatYield", "breedIntervalSec", "breedChance", "breedCooldownSec", "spawnIntervalSec", "maxTotal", "firstPenPopulation", "speedPxPerSec", "stateMinSec", "stateMaxSec", "wanderPx", "penRoamPx"]);
   const livestock: LivestockRules = {
     species: list(l.species, "livestock.species").map(String),
     meatYield: num(l.meatYield, "livestock.meatYield", 1),
@@ -293,9 +308,14 @@ export function loadTBox(raw: unknown): TBox {
     spawnIntervalSec: num(l.spawnIntervalSec, "livestock.spawnIntervalSec", 0.0001),
     maxTotal: num(l.maxTotal, "livestock.maxTotal", 1),
     firstPenPopulation: num(l.firstPenPopulation, "livestock.firstPenPopulation", 1),
+    speedPxPerSec: num(l.speedPxPerSec, "livestock.speedPxPerSec", 0.0001),
+    stateMinSec: num(l.stateMinSec, "livestock.stateMinSec", 0.0001),
+    stateMaxSec: num(l.stateMaxSec, "livestock.stateMaxSec", 0.0001),
+    wanderPx: num(l.wanderPx, "livestock.wanderPx", 1),
+    penRoamPx: num(l.penRoamPx, "livestock.penRoamPx", 1),
   };
 
-  const r = obj(root.relationship, "relationship", ["affinityPerChat", "partnerWeightPerAffinity", "decayPerMin", "quarrelPenalty", "romanceThreshold", "romanceChancePerChat", "breakupThreshold", "breakupCheckSec", "breakupChance", "rebondCooldownSec", "greetDistancePx", "greetDurationSec", "greetCooldownSec"]);
+  const r = obj(root.relationship, "relationship", ["affinityPerChat", "partnerWeightPerAffinity", "decayPerMin", "quarrelPenalty", "romanceThreshold", "romanceChancePerChat", "breakupThreshold", "breakupCheckSec", "breakupChance", "rebondCooldownSec", "greetDistancePx", "greetDurationSec", "greetCooldownSec", "inviteSec", "inviteBonus"]);
   const relationship: RelationshipRules = {
     affinityPerChat: num(r.affinityPerChat, "relationship.affinityPerChat", 0, 1),
     partnerWeightPerAffinity: num(r.partnerWeightPerAffinity, "relationship.partnerWeightPerAffinity"),
@@ -310,8 +330,11 @@ export function loadTBox(raw: unknown): TBox {
     greetDistancePx: num(r.greetDistancePx, "relationship.greetDistancePx", 1),
     greetDurationSec: num(r.greetDurationSec, "relationship.greetDurationSec", 0.0001),
     greetCooldownSec: num(r.greetCooldownSec, "relationship.greetCooldownSec"),
+    inviteSec: num(r.inviteSec, "relationship.inviteSec"),
+    inviteBonus: num(r.inviteBonus, "relationship.inviteBonus"),
   };
   // 성립 기준이 이별 기준보다 충분히 높아야 사귀었다 헤어졌다를 반복하지 않는다 (3.7 히스테리시스)
+  if (livestock.stateMinSec > livestock.stateMaxSec) err("livestock", "stateMinSec > stateMaxSec");
   if (relationship.breakupThreshold >= relationship.romanceThreshold) err("relationship", "이별 기준이 연애 기준 이상");
 
   const lt = obj(root.lifeTime, "lifeTime", ["scaleOptions", "adultLifespanSec", "lifespanJitter"]);
@@ -329,7 +352,7 @@ export function loadTBox(raw: unknown): TBox {
     cooldownSec: num(bt.cooldownSec, "birth.cooldownSec"),
   };
 
-  const q = obj(root.population, "population", ["babyToAdultSec", "max", "initial", "spawnIntervalSec", "minSexRatio", "maxDwellings"]);
+  const q = obj(root.population, "population", ["babyToAdultSec", "max", "initial", "spawnIntervalSec", "minSexRatio", "maxDwellings", "babyRoamPx", "babySpeedPxPerSec"]);
   const population: PopulationRules = {
     babyToAdultSec: num(q.babyToAdultSec, "population.babyToAdultSec", 0.0001),
     max: num(q.max, "population.max", 1),
@@ -337,6 +360,8 @@ export function loadTBox(raw: unknown): TBox {
     spawnIntervalSec: num(q.spawnIntervalSec, "population.spawnIntervalSec", 0.0001),
     minSexRatio: num(q.minSexRatio, "population.minSexRatio", 0, 0.5),
     maxDwellings: num(q.maxDwellings, "population.maxDwellings", 0),
+    babyRoamPx: num(q.babyRoamPx, "population.babyRoamPx", 1),
+    babySpeedPxPerSec: num(q.babySpeedPxPerSec, "population.babySpeedPxPerSec", 0.0001),
   };
   if (population.initial > population.max) err("population.initial", "max보다 큼");
 

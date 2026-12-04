@@ -11,6 +11,24 @@ export interface Building {
   complete: boolean;
   progress: number; // 누적 작업량(인·초). workRequired에 닿으면 완공. 중단돼도 남는다 (U8)
   parent?: number; // attachedTo: 마인드맵 부모. 움막은 없음
+  stock?: number; // 화덕 고기 재고(인분). 도축 고기 +meatYield, 먹기 -1
+  breedReadyAt?: number; // 우리: 이 시각 이후 번식 판정 (R14 쿨다운, 세월 시계)
+  owners?: number[]; // 집 부지를 세울 때 정한 입주 예정 커플. 자기 집 건축 보너스 대상 (U6)
+}
+
+// 가축 (HLD livestock). Utility 없이 FSM으로 움직인다
+export interface Animal {
+  id: number;
+  species: string;
+  sex: "M" | "F";
+  x: number;
+  y: number;
+  pen?: number; // keptIn. 없으면 방목
+  state: "wander" | "graze" | "rest";
+  tx: number; // wander 목적지
+  ty: number;
+  until: number; // 현재 상태가 끝나는 시각
+  ledBy?: number; // 몰기·도축으로 주민이 데려가는 중
 }
 
 export interface Task {
@@ -19,6 +37,8 @@ export interface Task {
   y: number;
   building?: number;
   targetResident?: number;
+  animal?: number; // Herd·Slaughter가 다루는 가축
+  stage?: number; // 여러 구간 행동의 단계. Herd 0 가축에게 → 1 우리로, Slaughter 0 우리로 → 1 도축 건물로 → 2 고기 들고 화덕으로
   effects: NeedMap; // 고를 때 정해진 효과. 끼어들기 판정에서 현재 행동 점수를 다시 낼 때 쓴다
   phase: "walk" | "perform";
   performLeft: number;
@@ -34,15 +54,50 @@ export interface Resident {
   task: Task | null; // null = 다음 틱에 새 행동을 고른다
   nextEvalAt: number; // 다음 2초 끼어들기 판정 시각 (주민마다 어긋나게)
   held: boolean; // ForcedState(Held), C1
+  stunnedUntil: number; // ForcedState(Stunned): 건물 충돌 연출 중 (C2)
+  emotion: { kind: "Angry" | "Hurt"; until: number } | null; // R8. 화남은 온도 +0.05, 다혈질은 더 오래
   droppedUntil: number; // ForcedState(Dropped): 이 시각까지 철푸덕 후 일어나는 중, 자율 행동 없음 (C2와 같은 취급)
   home?: number; // livesIn. 없으면 움막 (U6)
+  stage: "Baby" | "Adult"; // R10
+  bornAt: number; // 세월 시계 기준. 아기 성장(R10)에 쓴다
+  adultAt: number; // 세월 시계 기준. 수명은 성인이 된 때부터
+  deathAt: number; // 세월 시계 기준. 개인차 ±lifespanJitter
+  parents: number[]; // parentOf의 역 (R16 가족 표시)
+  partner?: number; // romanticPartnerOf, 최대 1명 (R1·R2)
+  reboundUntil: number; // 이별 뒤 재연애 쿨다운 (실제 시간)
+  invitedUntil: number; // 연인이 GoHomeTogether를 골라 초대한 시각까지
+  greetUntil: number; // 연인 인사(2초 하트) 중이면 그 끝 시각. 이 동안 제자리에 멈춘다
+  baby?: { mode: "wander" | "rest"; tx: number; ty: number; until: number }; // 아기 FSM (R10)
 }
+
+// 관계 객체 (3.4절 관계 객체화). 두 주민 쌍마다 하나
+export interface Relationship {
+  a: number;
+  b: number;
+  affinity: number;
+  last: number; // 마지막 대화 시각
+  kind: "Acquaintance" | "Romance";
+  greetReadyAt: number; // 이 커플의 다음 인사 가능 시각
+  birthReadyAt: number; // 세월 시계 기준. 출생 쿨다운
+}
+export const relKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+
+export type SimEvent =
+  | { type: "RomanceStarted"; a: number; b: number }
+  | { type: "Breakup"; a: number; b: number; cause: "Autonomous" | "User" }
+  | { type: "Born"; id: number; parents: number[] }
+  | { type: "Died"; id: number; x: number; y: number }
+  | { type: "ResidentSpawned"; id: number }
+  | { type: "BuildingCompleted"; id: number };
 
 export interface World {
   screen: { w: number; h: number };
   residents: Map<number, Resident>;
   buildings: Map<number, Building>;
+  animals: Map<number, Animal>;
   nextId: number;
+  time: number; // sim 시계. 규칙이 '지금 강제 상태인가'를 볼 때 쓴다
+  relations: Map<string, Relationship>;
 }
 
 export const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
