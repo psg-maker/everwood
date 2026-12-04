@@ -16,7 +16,7 @@ const fingerprint = (sim: ReturnType<typeof createSim>) =>
   JSON.stringify([...sim.snapshot().residents.values()].map((r) => [r.x.toFixed(3), r.y.toFixed(3), r.task?.action, r.needs.map((n) => n.toFixed(4))]));
 
 function resident(over: Partial<Resident> = {}): Resident {
-  return { id: 1, sex: "M", personality: "Kind", x: 960, y: 540, needs: NEED_DIMS.map(() => 0), task: null, nextEvalAt: 0, held: false, ...over };
+  return { id: 1, sex: "M", personality: "Kind", x: 960, y: 540, needs: NEED_DIMS.map(() => 0), task: null, nextEvalAt: 0, held: false, droppedUntil: 0, ...over };
 }
 function world(rs: Resident[]): World {
   return {
@@ -101,7 +101,9 @@ test("C1: 들린 주민은 후보가 없고, pick하면 안전이 오르며, dro
   assert.deepEqual([held.x, held.y], [screen.w, 0]); // 화면 밖으로는 못 끈다
   assert.ok(held.needs[ix("safety")]! > 0.5);
   sim.command({ type: "drop" });
-  run(sim, 1);
+  run(sim, 0.5);
+  assert.equal(sim.snapshot().residents.get(id)!.task, null); // 철푸덕(0.6초) 동안은 행동하지 않는다
+  run(sim, 0.5);
   assert.notEqual(sim.snapshot().residents.get(id)!.task, null);
 });
 

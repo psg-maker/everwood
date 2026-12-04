@@ -16,6 +16,7 @@
     "initialNeedMax": 0.5,
     "actionDurationSec": 8,
     "reachPx": 24,
+    "droppedSec": 0.6,
     "baseRisePerSec": {
       "rest": 0.003333,
       "appetite": 0.001667,
@@ -26,7 +27,7 @@
     },
     "safety": { "collision": 0.5, "lifted": 0.8, "calmPerSec": 0.033333 },
     "moveDrainPer100px": { "appetite": 0.01, "rest": 0.015 },
-    "_note": "결정값: effectsSumMax 1.6·idleScore 0.05·keepBonus 0.1(모두 [제안, U5]로 확정된 식의 값), appetite 10분에 0→1, 이동 drain 예시값, 화남 온도 +0.05. [제안] 이번에 정함: distanceCost 0.3, 나머지 상승 속도(rest 5분·social 4분·home 8분·explore 3분·production 4분), safety 사건량(충돌 0.5·들어올림 0.8)과 진정 30초. [제안, 12-04 3단계] initialNeedMax 0.5·actionDurationSec 8초·reachPx 24, Wander·Explore는 걷기 자체가 행동이라 durationSec 0."
+    "_note": "결정값: effectsSumMax 1.6·idleScore 0.05·keepBonus 0.1(모두 [제안, U5]로 확정된 식의 값), appetite 10분에 0→1, 이동 drain 예시값, 화남 온도 +0.05. [제안] 이번에 정함: distanceCost 0.3, 나머지 상승 속도(rest 5분·social 4분·home 8분·explore 3분·production 4분), safety 사건량(충돌 0.5·들어올림 0.8)과 진정 30초. [제안, 12-04 3단계] initialNeedMax 0.5·actionDurationSec 8초·reachPx 24, Wander·Explore는 걷기 자체가 행동이라 durationSec 0. [제안, 12-04 5단계] droppedSec 0.6 (dropped 3프레임 재생 시간)."
   },
 
   "personalities": [

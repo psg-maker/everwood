@@ -5,12 +5,12 @@
     "explore": "탐색", "production": "생산", "safety": "안전"
   },
   "personalities": {
-    "Timid":       { "label": "겁 많음", "shirt": ["#4a7bd0", "#2f4f8f"], "collisionAnim": "rub_head" },
-    "Active":      { "label": "활발함", "shirt": ["#5aa05a", "#3a6e3a"], "collisionAnim": "rub_head" },
-    "HotTempered": { "label": "다혈질", "shirt": ["#d04848", "#8e2e2e"], "collisionAnim": "kick" },
-    "Easygoing":   { "label": "느긋함", "shirt": ["#e0c040", "#a88a20"], "collisionAnim": "sit" },
-    "Kind":        { "label": "다정함", "shirt": ["#f0a0b8", "#c07088"], "collisionAnim": "pat" },
-    "Diligent":    { "label": "성실함", "shirt": ["#e8883a", "#a85a20"], "collisionAnim": "dust_off" }
+    "Timid":       { "label": "겁 많음", "sprite": "timid_blue", "shirt": ["#4a7bd0", "#2f4f8f"], "collisionAnim": "rub_head" },
+    "Active":      { "label": "활발함", "sprite": "active_green", "shirt": ["#5aa05a", "#3a6e3a"], "collisionAnim": "rub_head" },
+    "HotTempered": { "label": "다혈질", "sprite": "hot_red", "shirt": ["#d04848", "#8e2e2e"], "collisionAnim": "kick" },
+    "Easygoing":   { "label": "느긋함", "sprite": "easy_yellow", "shirt": ["#e8c840", "#b0902a"], "collisionAnim": "sit" },
+    "Kind":        { "label": "다정함", "sprite": "kind_pink", "shirt": ["#f0a0c8", "#c070a0"], "collisionAnim": "pat" },
+    "Diligent":    { "label": "성실함", "sprite": "diligent_orange", "shirt": ["#e8883a", "#a8561e"], "collisionAnim": "dust_off" }
   },
   "buildings": {
     "MainBuilding": { "label": "움막", "appearance": "hut" },
@@ -21,5 +21,5 @@
   },
   "graveVisibleSec": 120,
   "_graveNote": "죽은 자리에 6×3px 흙무덤을 실제 시간 2분 동안 표시한다 (세월 배속과 무관)",
-  "_shirtNote": "파랑·초록·빨강은 결정값(3.8절), 주황 기본색은 결정값(#e8883a). 노랑·분홍과 주황 그림자색은 [제안]: 실제 스프라이트 팔레트로 교체"
+  "_shirtNote": "파랑·초록·빨강은 결정값(3.8절), 주황 기본색은 결정값(#e8883a). 노랑·분홍과 주황 그림자색은 12-04에 실제 스프라이트(codex_v2/generate_residents.ps1) 팔레트로 맞췄다. sprite = app/src/assets/residents/resident_{male|female}_{sprite}.png"
 }

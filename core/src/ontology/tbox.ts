@@ -19,6 +19,7 @@ export interface Tuning {
   initialNeedMax: number; // 시작 주민의 시간형 욕구 n을 [0, 이 값)에서 뽑는다
   actionDurationSec: number; // 목적지 도착 후 수행 시간 기본값. 효과는 수행이 끝날 때 한 번에 준다 (총량 기준)
   reachPx: number; // 다른 주민을 따라갈 때 이 거리 안이면 도착
+  droppedSec: number; // 놓인 뒤 철푸덕 → 일어나기 시간. 이 동안 자율 행동 없음
   baseRisePerSec: NeedMap;
   safety: { collision: number; lifted: number; calmPerSec: number };
   moveDrainPer100px: NeedMap;
@@ -159,7 +160,7 @@ export function loadTBox(raw: unknown): TBox {
   const needs = list(root.needs, "needs");
   if (needs.join() !== NEED_DIMS.join()) err("needs", `코드의 차원 [${NEED_DIMS.join(", ")}]과 다름`);
 
-  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "baseRisePerSec", "safety", "moveDrainPer100px"]);
+  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "baseRisePerSec", "safety", "moveDrainPer100px"]);
   const s = obj(t.safety, "tuning.safety", ["collision", "lifted", "calmPerSec"]);
   const tuning: Tuning = {
     effectsSumMax: num(t.effectsSumMax, "tuning.effectsSumMax", 0.0001),
@@ -175,6 +176,7 @@ export function loadTBox(raw: unknown): TBox {
     initialNeedMax: num(t.initialNeedMax, "tuning.initialNeedMax", 0, 1),
     actionDurationSec: num(t.actionDurationSec, "tuning.actionDurationSec"),
     reachPx: num(t.reachPx, "tuning.reachPx", 1),
+    droppedSec: num(t.droppedSec, "tuning.droppedSec"),
     baseRisePerSec: needMap(t.baseRisePerSec, "tuning.baseRisePerSec"),
     safety: {
       collision: num(s.collision, "tuning.safety.collision", 0, 1),

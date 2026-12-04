@@ -64,6 +64,7 @@ export function createSim(opts: SimOptions) {
       task: null,
       nextEvalAt: rng() * T.reevaluateSec, // 판정 시점을 흩어 한 틱에 몰리지 않게 (설계 4절)
       held: false,
+      droppedUntil: 0,
     };
     w.residents.set(r.id, r);
   }
@@ -82,7 +83,7 @@ export function createSim(opts: SimOptions) {
   }
 
   function stepResident(r: Resident, crowd: Map<number, number>): void {
-    if (r.held) { riseNeeds(tbox, r, DT, 0); return; }
+    if (r.held || time < r.droppedUntil) { riseNeeds(tbox, r, DT, 0); return; }
     if (!r.task) choose(r, candidates(w, tbox, r, rng, crowd));
     else if (time >= r.nextEvalAt) {
       do r.nextEvalAt += T.reevaluateSec; while (r.nextEvalAt <= time); // 들려 있던 동안 밀린 판정은 한 번으로 친다
@@ -143,7 +144,7 @@ export function createSim(opts: SimOptions) {
         if (r) Object.assign(r, clampToScreen(w, cmd.x, cmd.y));
       } else {
         const r = heldId !== undefined ? w.residents.get(heldId) : undefined;
-        if (r) r.held = false; // task가 null이라 다음 틱에 새로 고른다
+        if (r) { r.held = false; r.droppedUntil = time + T.droppedSec; } // 일어난 뒤 task가 null이라 새로 고른다
         heldId = undefined;
       }
     },

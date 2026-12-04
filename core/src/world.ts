@@ -32,6 +32,7 @@ export interface Resident {
   task: Task | null; // null = 다음 틱에 새 행동을 고른다
   nextEvalAt: number; // 다음 2초 끼어들기 판정 시각 (주민마다 어긋나게)
   held: boolean; // ForcedState(Held), C1
+  droppedUntil: number; // ForcedState(Dropped): 이 시각까지 철푸덕 후 일어나는 중, 자율 행동 없음 (C2와 같은 취급)
   home?: number; // livesIn. 없으면 움막 (U6)
 }
 

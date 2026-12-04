@@ -1,106 +1,143 @@
-import { invoke } from "@tauri-apps/api/core";
+/// <reference types="vite/client" />
+// view (HLD 3절): Core 스냅샷을 읽어 그리기만 한다. 상태 변경은 command로만 보낸다.
 import { getCurrentWindow, cursorPosition } from "@tauri-apps/api/window";
+import { createSim, loadTBox, DT, type Resident } from "@everwood/core";
+import semantic from "@everwood/core/tbox/semantic.json";
+import presentation from "@everwood/core/tbox/presentation.json";
 
-let greetInputEl: HTMLInputElement | null;
-let greetMsgEl: HTMLElement | null;
-
-async function greet() {
-  if (greetMsgEl && greetInputEl) {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsgEl.textContent = await invoke("greet", {
-      name: greetInputEl.value,
-    });
-  }
-}
-
-window.addEventListener("DOMContentLoaded", () => {
-  greetInputEl = document.querySelector("#greet-input");
-  greetMsgEl = document.querySelector("#greet-msg");
-  document.querySelector("#greet-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    greet();
-  });
-});
+const SCALE = 2; // shortcut: 16×24 스프라이트를 2배로 그린다. 화면 크기 상한(U12)을 정하면 바꾼다
+const W = 16 * SCALE, H = 24 * SCALE;
 
 const stage = document.querySelector<HTMLCanvasElement>("#stage")!;
-const context = stage.getContext("2d")!;
+const ctx = stage.getContext("2d")!;
 function resizeStage() {
   stage.width = window.innerWidth;
   stage.height = window.innerHeight;
+  ctx.imageSmoothingEnabled = false; // 픽셀아트는 최근접 보간 (3.8절). 캔버스 크기를 바꾸면 초기화되므로 여기서 다시 건다
 }
 resizeStage();
 window.addEventListener("resize", resizeStage);
+// shortcut: Core 화면 크기는 시작 때 한 번만 정한다. 창 크기 변경·DPI 변경 반영은 다중 모니터 검증(2차 MVP) 때
 
-const sprite = document.createElement("canvas");
-sprite.width = 16;
-sprite.height = 24;
-const brush = sprite.getContext("2d")!;
-brush.fillStyle = "#8ee6ad";
-brush.fillRect(0, 0, 16, 24);
+const tbox = loadTBox(semantic);
+const sim = createSim({ seed: Date.now() >>> 0, tbox, screen: { w: stage.width, h: stage.height } });
 
-const particles = Array.from({ length: 400 }, () => ({
-  x: Math.random() * stage.width,
-  y: Math.random() * stage.height,
-  vx: 12 + Math.random() * 36,
-  vy: 18 + Math.random() * 42,
-}));
-type Particle = (typeof particles)[number];
+// 스프라이트: 동작마다 가로 띠 PNG resident_{male|female}_{presentation.sprite}_{tag}.png, 프레임 16×24 (ANIMATION_SPEC.md)
+const urls = import.meta.glob<string>("./assets/residents/*.png", { eager: true, import: "default" });
+const images = new Map<string, HTMLImageElement>();
+for (const [path, url] of Object.entries(urls)) {
+  const img = new Image();
+  img.src = url;
+  images.set(path.slice(path.lastIndexOf("/resident_") + 10, -4), img); // "male_timid_blue_walk"
+}
+const personalities = presentation.personalities as Record<string, { sprite: string }>;
+const strip = (r: Readonly<Resident>, tag: string) =>
+  images.get(`${r.sex === "M" ? "male" : "female"}_${personalities[r.personality]!.sprite}_${tag}`)!;
 
-// 커서 아래 사각형. 나중에 그린 것이 위에 보이므로 뒤에서부터 찾는다.
-function pick(x: number, y: number): Particle | undefined {
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const p = particles[i];
-    if (x >= p.x && x < p.x + sprite.width && y >= p.y && y < p.y + sprite.height) return p;
+// 프레임 고르기. 시각은 Core 시계를 써서 화면이 멈추면 동작도 멈춘다. 주민마다 박자를 어긋나게 해 똑같이 움직이지 않게 한다
+const hash = (a: number, b: number) => (Math.imul(a ^ Math.imul(b, 0x9e3779b1), 0x85ebca6b) >>> 0) / 4294967296;
+function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; frame: number; lift: number } {
+  const loop = (tag: string, fps: number, n: number) => ({ img: strip(r, tag), frame: Math.floor(t * fps + hash(r.id, 0) * n) % n, lift: 0 });
+  if (r.held) return loop("lifted", 8, 4); // 버둥
+  if (t < r.droppedUntil) {
+    // 철푸덕 → 반쯤 → 기본. 앞 절반은 납작하게 머문다
+    const p = 1 - (r.droppedUntil - t) / tbox.tuning.droppedSec;
+    return { img: strip(r, "dropped"), frame: p < 0.5 ? 0 : p < 0.75 ? 1 : 2, lift: 0 };
+  }
+  if (r.task?.action === "Socialize" && r.task.phase === "perform") return loop("talk", 4, 4);
+  if (r.task?.phase === "walk" && !r.held) {
+    // 걷기 4박: 기본 → 왼다리 → 기본 → 오른다리, 8fps. 다리를 든 박자에 몸 1px 위로
+    const beat = Math.floor(t * 8 + hash(r.id, 0) * 4) % 4;
+    return beat % 2 === 0 ? { img: strip(r, "idle"), frame: 0, lift: 0 } : { img: strip(r, "walk"), frame: beat === 1 ? 0 : 1, lift: 1 };
+  }
+  // 서 있기: 대체로 기본, 약 4초마다 0.15초 깜빡임, 3초 구간마다 1/4 확률로 왼쪽·오른쪽 보기
+  const phase = t + hash(r.id, 1) * 4;
+  if (phase % 4 < 0.15) return { img: strip(r, "idle"), frame: 1, lift: 0 };
+  const h = hash(r.id, Math.floor(t / 3) + 2);
+  return { img: strip(r, "idle"), frame: h < 0.125 ? 2 : h < 0.25 ? 3 : 0, lift: 0 };
+  // shortcut: build·feed·carry·childcare·충돌 반응은 그 행동이 생기는 6단계에서 여기 더한다
+}
+
+// 건물 안에서 하는 행동(쉬기 등)을 하는 동안은 건물 안에 들어간 것으로 보고 그리지 않는다
+const inside = (r: Readonly<Resident>) => r.task?.building !== undefined && r.task.phase === "perform" && !r.held;
+// 그리는 순서 = 발 y 오름차순 (3.8절: 아래쪽이 앞)
+const drawOrder = () => [...sim.snapshot().residents.values()].filter((r) => !inside(r)).sort((a, b) => a.y - b.y);
+
+// 커서 아래 주민. 나중에 그린(앞에 있는) 것부터 찾는다. 판정 기준은 그려진 스프라이트 사각형 (HLD 3절)
+function pick(x: number, y: number): Readonly<Resident> | undefined {
+  const rs = drawOrder();
+  for (let i = rs.length - 1; i >= 0; i--) {
+    const r = rs[i]!;
+    if (x >= r.x - W / 2 && x < r.x + W / 2 && y >= r.y - H && y < r.y) return r;
   }
 }
 
-let last = 0;
+function drawHut(x: number, y: number) {
+  // shortcut: 움막 외형(복셀 렌더링, 3.8절)이 나오기 전 임시 도형. 중심 = 건물 좌표
+  ctx.fillStyle = "#7a5a3a";
+  ctx.fillRect(x - 24, y - 8, 48, 24);
+  ctx.fillStyle = "#a8743c";
+  ctx.beginPath();
+  ctx.moveTo(x - 32, y - 8); ctx.lineTo(x, y - 36); ctx.lineTo(x + 32, y - 8);
+  ctx.fill();
+  ctx.fillStyle = "#3a2a22";
+  ctx.fillRect(x - 6, y + 2, 12, 14);
+}
+
+// 고정 30Hz 틱, 렌더 30fps 상한, 한 프레임에 최대 3틱까지 따라잡고 나머지는 버린다 (HLD 4절)
+const TICK_MS = DT * 1000;
+let last = 0, acc = 0;
 const gaps: number[] = [];
 let lastReport = performance.now();
 function loop(now: number) {
   requestAnimationFrame(loop);
-  if (now - last < 33.3 - 1) return;   // 30fps 상한 (1ms 여유)
-  if (last) gaps.push(now - last);
-  const seconds = last ? Math.min(now - last, 100) / 1000 : 0;
+  if (now - last < TICK_MS - 1) return;
+  if (last) { gaps.push(now - last); acc += now - last; }
   last = now;
-  const { width, height } = stage;
-  context.clearRect(0, 0, width, height);
-   if (now - lastReport > 2000) {
+  let ticks = 0;
+  while (acc >= TICK_MS && ticks < 3) { sim.step(); acc -= TICK_MS; ticks++; }
+  if (ticks === 3) acc = Math.min(acc, TICK_MS);
+
+  ctx.clearRect(0, 0, stage.width, stage.height);
+  for (const b of sim.snapshot().buildings.values()) drawHut(b.x, b.y);
+  const t = sim.snapshot().time;
+  for (const r of drawOrder()) {
+    const { img, frame, lift } = frameOf(r, t);
+    ctx.drawImage(img, frame * 16, 0, 16, 24, Math.round(r.x - W / 2), Math.round(r.y - H) - lift * SCALE, W, H);
+  }
+
+  if (now - lastReport > 2000) {
     const sorted = [...gaps].sort((a, b) => a - b);
     const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? 0;
     const fps = gaps.length / ((now - lastReport) / 1000);
+    const counts = new Map<string, number>();
+    for (const r of sim.snapshot().residents.values()) {
+      const k = r.held ? "Held" : r.task ? r.task.action + (r.task.phase === "walk" ? "→" : "") : "-";
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
     document.querySelector("#hud")!.textContent =
-      `fps ${fps.toFixed(1)} | p95 ${p95.toFixed(1)}ms | n=${particles.length} | 통과 ${passThrough ? "ON" : "OFF"}`;
-    gaps.length = 0;        // 배열 비우기
+      `fps ${fps.toFixed(1)} | p95 ${p95.toFixed(1)}ms | 통과 ${passThrough ? "ON" : "OFF"} | ` +
+      [...counts].map(([k, v]) => `${k} ${v}`).join(" · ");
+    gaps.length = 0;
     lastReport = now;
   }
-  for (const p of particles) {
-    if (p === held) { context.drawImage(sprite, Math.floor(p.x), Math.floor(p.y)); continue; } // 잡힌 동안 자동 이동 정지
-    p.x += p.vx * seconds;
-    p.y += p.vy * seconds;
-    if (p.x >= width) p.x = -sprite.width;
-    if (p.y >= height) p.y = -sprite.height;
-    context.drawImage(sprite, Math.floor(p.x), Math.floor(p.y));
-  }
-
 }
 requestAnimationFrame(loop);
 
-// 1c: 클릭 통과 전환. 기본은 통과, 커서가 스프라이트 위에 있을 때만 클릭을 받는다.
+// 클릭 통과 전환 (PoC 1c, HLD 6절). 기본은 통과, 커서가 주민 위에 있을 때만 클릭을 받는다
 const win = getCurrentWindow();
 let passThrough = true;
+let held = false;
 
 async function startClickThrough() {
   await win.setIgnoreCursorEvents(true);
-  const origin = await win.innerPosition(); // 창 왼쪽 위, 화면 물리 픽셀
-  const scale = await win.scaleFactor();    // 물리 픽셀 → CSS 픽셀
-  // shortcut: 창 위치·배율을 시작 시 한 번만 읽음, 창 이동·DPI 변경은 PoC 3에서 처리
+  const origin = await win.innerPosition();
+  const scale = await win.scaleFactor();
+  // shortcut: 창 위치·배율을 시작 시 한 번만 읽음. 창 이동·DPI 변경은 다중 모니터 검증 때
   setInterval(async () => {
     const c = await cursorPosition();
-    const x = (c.x - origin.x) / scale;
-    const y = (c.y - origin.y) / scale;
-    const hit = held !== null || pick(x, y) !== undefined; // 드래그 중엔 무조건 클릭을 받는다
-    if (hit === passThrough) {              // 상태가 바뀔 때만 OS 호출
+    const hit = held || pick((c.x - origin.x) / scale, (c.y - origin.y) / scale) !== undefined;
+    if (hit === passThrough) {
       passThrough = !hit;
       await win.setIgnoreCursorEvents(passThrough);
     }
@@ -108,24 +145,24 @@ async function startClickThrough() {
 }
 startClickThrough();
 
-// 1d: 드래그. 클릭 통과가 OFF일 때(커서가 사각형 위)만 이벤트가 들어온다.
-let held: Particle | null = null;
-let grabDX = 0, grabDY = 0; // 잡은 지점과 사각형 왼쪽 위의 차이 (잡는 순간 튀지 않게)
-
+// 드래그 → command pick / moveTo / drop (HLD 3절). 잡은 지점과 발 위치의 차이를 유지해 잡는 순간 튀지 않게 한다
+let grabDX = 0, grabDY = 0;
 stage.addEventListener("pointerdown", (e) => {
-  const p = pick(e.clientX, e.clientY);
-  if (!p) return;
-  held = p;
-  grabDX = e.clientX - p.x;
-  grabDY = e.clientY - p.y;
-  stage.setPointerCapture(e.pointerId); // 빠르게 끌어 사각형 밖으로 나가도 이벤트 유지
+  const r = pick(e.clientX, e.clientY);
+  if (!r) return;
+  held = true;
+  grabDX = e.clientX - r.x;
+  grabDY = e.clientY - r.y;
+  sim.command({ type: "pick", id: r.id });
+  stage.setPointerCapture(e.pointerId);
 });
 stage.addEventListener("pointermove", (e) => {
-  if (!held) return;
-  // 창(작업 영역) 밖으로는 못 끌게 막는다. 작업 표시줄 위에 놓으면 안 보이는 곳에 남기 때문.
-  held.x = Math.min(Math.max(e.clientX - grabDX, 0), stage.width - sprite.width);
-  held.y = Math.min(Math.max(e.clientY - grabDY, 0), stage.height - sprite.height);
+  if (held) sim.command({ type: "moveTo", x: e.clientX - grabDX, y: e.clientY - grabDY });
 });
-const release = () => { held = null; };
+const release = () => {
+  if (!held) return;
+  held = false;
+  sim.command({ type: "drop" });
+};
 stage.addEventListener("pointerup", release);
 stage.addEventListener("pointercancel", release);
