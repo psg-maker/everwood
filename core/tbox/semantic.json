@@ -108,5 +108,18 @@
     "_note": "모두 U7 결정값"
   },
 
-  "population": { "max": 300, "initial": 6, "spawnIntervalSec": 30, "minSexRatio": 0.2, "maxDwellings": 100 }
+  "relationship": {
+    "affinityPerChat": 0.15,
+    "partnerWeightPerAffinity": 2,
+    "decayPerMin": 0.01,
+    "quarrelPenalty": 0.1,
+    "romanceThreshold": 0.8,
+    "romanceChancePerChat": 0.1,
+    "breakupThreshold": 0.3,
+    "breakupCheckSec": 10,
+    "breakupChance": 0.05,
+    "rebondCooldownSec": 300,
+    "_note": "12-04 결정 (B1). 상승량은 대화 1회 기준이며 궁합을 곱한다. 대화 상대 가중치 = 1 + 친밀도 × partnerWeightPerAffinity. 다툼: 다혈질이 화남 상태로 대화하면 상승 대신 감소. 기준 0.8·0.3과 성립 확률 10%는 3.7절 값"
+  },
+  "population": { "babyToAdultSec": 300, "max": 300, "initial": 6, "spawnIntervalSec": 30, "minSexRatio": 0.2, "maxDwellings": 100 }
 }

@@ -76,3 +76,7 @@ test("오류를 첫 번째에서 멈추지 않고 모두 모은다", () => {
   d.tuning.idleScore = -1;
   assert.throws(() => loadTBox(d), (e: unknown) => e instanceof TBoxError && e.problems.length >= 2);
 });
+
+test("이별 기준이 연애 기준 이상이면 거부한다 (히스테리시스)", () => {
+  rejects((d) => { d.relationship.breakupThreshold = 0.8; }, /이별 기준이 연애 기준 이상/);
+});

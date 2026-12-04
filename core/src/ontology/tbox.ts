@@ -52,7 +52,20 @@ export interface LivestockRules {
   maxTotal: number;
   firstPenPopulation: number;
 }
+export interface RelationshipRules {
+  affinityPerChat: number;
+  partnerWeightPerAffinity: number;
+  decayPerMin: number;
+  quarrelPenalty: number;
+  romanceThreshold: number;
+  romanceChancePerChat: number;
+  breakupThreshold: number;
+  breakupCheckSec: number;
+  breakupChance: number;
+  rebondCooldownSec: number;
+}
 export interface PopulationRules {
+  babyToAdultSec: number; // R10 T. 아기는 FSM, 성인이 되면 Utility로 전환
   max: number;
   initial: number;
   spawnIntervalSec: number;
@@ -67,6 +80,7 @@ export interface TBox {
   buildings: ReadonlyMap<string, BuildingFunction>;
   buildEffects: NeedMap;
   livestock: LivestockRules;
+  relationship: RelationshipRules;
   population: PopulationRules;
 }
 
@@ -120,7 +134,7 @@ export function loadTBox(raw: unknown): TBox {
     return v;
   };
 
-  const root = obj(raw, "root", ["needs", "tuning", "personalities", "compatibility", "actions", "buildings", "buildEffects", "livestock", "population"]);
+  const root = obj(raw, "root", ["needs", "tuning", "personalities", "compatibility", "actions", "buildings", "buildEffects", "livestock", "relationship", "population"]);
 
   // 차원은 코드(NEED_DIMS)와 데이터가 같은 순서로 일치해야 한다. 벡터 칸이 어긋나면 모든 계산이 조용히 틀어지기 때문.
   const needs = list(root.needs, "needs");
@@ -245,8 +259,25 @@ export function loadTBox(raw: unknown): TBox {
     firstPenPopulation: num(l.firstPenPopulation, "livestock.firstPenPopulation", 1),
   };
 
-  const q = obj(root.population, "population", ["max", "initial", "spawnIntervalSec", "minSexRatio", "maxDwellings"]);
+  const r = obj(root.relationship, "relationship", ["affinityPerChat", "partnerWeightPerAffinity", "decayPerMin", "quarrelPenalty", "romanceThreshold", "romanceChancePerChat", "breakupThreshold", "breakupCheckSec", "breakupChance", "rebondCooldownSec"]);
+  const relationship: RelationshipRules = {
+    affinityPerChat: num(r.affinityPerChat, "relationship.affinityPerChat", 0, 1),
+    partnerWeightPerAffinity: num(r.partnerWeightPerAffinity, "relationship.partnerWeightPerAffinity"),
+    decayPerMin: num(r.decayPerMin, "relationship.decayPerMin", 0, 1),
+    quarrelPenalty: num(r.quarrelPenalty, "relationship.quarrelPenalty", 0, 1),
+    romanceThreshold: num(r.romanceThreshold, "relationship.romanceThreshold", 0, 1),
+    romanceChancePerChat: num(r.romanceChancePerChat, "relationship.romanceChancePerChat", 0, 1),
+    breakupThreshold: num(r.breakupThreshold, "relationship.breakupThreshold", 0, 1),
+    breakupCheckSec: num(r.breakupCheckSec, "relationship.breakupCheckSec", 0.0001),
+    breakupChance: num(r.breakupChance, "relationship.breakupChance", 0, 1),
+    rebondCooldownSec: num(r.rebondCooldownSec, "relationship.rebondCooldownSec"),
+  };
+  // 성립 기준이 이별 기준보다 충분히 높아야 사귀었다 헤어졌다를 반복하지 않는다 (3.7 히스테리시스)
+  if (relationship.breakupThreshold >= relationship.romanceThreshold) err("relationship", "이별 기준이 연애 기준 이상");
+
+  const q = obj(root.population, "population", ["babyToAdultSec", "max", "initial", "spawnIntervalSec", "minSexRatio", "maxDwellings"]);
   const population: PopulationRules = {
+    babyToAdultSec: num(q.babyToAdultSec, "population.babyToAdultSec", 0.0001),
     max: num(q.max, "population.max", 1),
     initial: num(q.initial, "population.initial", 0),
     spawnIntervalSec: num(q.spawnIntervalSec, "population.spawnIntervalSec", 0.0001),
@@ -256,7 +287,7 @@ export function loadTBox(raw: unknown): TBox {
   if (population.initial > population.max) err("population.initial", "max보다 큼");
 
   if (errs.length) throw new TBoxError(errs);
-  return { tuning, personalities, compatibility, actions, buildings, buildEffects, livestock, population };
+  return { tuning, personalities, compatibility, actions, buildings, buildEffects, livestock, relationship, population };
 }
 
 function sumMaps(a: NeedMap, b: NeedMap): NeedMap {
