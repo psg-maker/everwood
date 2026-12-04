@@ -20,6 +20,9 @@ export interface Tuning {
   actionDurationSec: number; // 목적지 도착 후 수행 시간 기본값. 효과는 수행이 끝날 때 한 번에 준다 (총량 기준)
   reachPx: number; // 다른 주민을 따라갈 때 이 거리 안이면 도착
   droppedSec: number; // 놓인 뒤 철푸덕 → 일어나기 시간. 이 동안 자율 행동 없음
+  buildingSpacingPx: number; // 부모 건물에서 새 부지까지 거리. 건물끼리 최소 간격은 이 값의 절반 (점유 영역 대신)
+  maxConcurrentSites: number; // 동시에 짓는 부지 수 상한 (U8)
+  branchAngleDeg: Record<string, number>; // 마인드맵 가지 방향. 0 = 오른쪽, 90 = 아래 (화면 좌표)
   baseRisePerSec: NeedMap;
   safety: { collision: number; lifted: number; calmPerSec: number };
   moveDrainPer100px: NeedMap;
@@ -46,6 +49,7 @@ export interface BuildingFunction {
   workRequired: number;
   affords: Record<string, NeedMap>;
   buildBonusForOwner?: NeedMap;
+  branch: string; // 마인드맵 가지 (U8). root = 움막, center = 움막에 바로 붙음
 }
 export interface LivestockRules {
   species: string[];
@@ -160,7 +164,7 @@ export function loadTBox(raw: unknown): TBox {
   const needs = list(root.needs, "needs");
   if (needs.join() !== NEED_DIMS.join()) err("needs", `코드의 차원 [${NEED_DIMS.join(", ")}]과 다름`);
 
-  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "baseRisePerSec", "safety", "moveDrainPer100px"]);
+  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "buildingSpacingPx", "maxConcurrentSites", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
   const s = obj(t.safety, "tuning.safety", ["collision", "lifted", "calmPerSec"]);
   const tuning: Tuning = {
     effectsSumMax: num(t.effectsSumMax, "tuning.effectsSumMax", 0.0001),
@@ -177,6 +181,9 @@ export function loadTBox(raw: unknown): TBox {
     actionDurationSec: num(t.actionDurationSec, "tuning.actionDurationSec"),
     reachPx: num(t.reachPx, "tuning.reachPx", 1),
     droppedSec: num(t.droppedSec, "tuning.droppedSec"),
+    buildingSpacingPx: num(t.buildingSpacingPx, "tuning.buildingSpacingPx", 1),
+    maxConcurrentSites: num(t.maxConcurrentSites, "tuning.maxConcurrentSites", 1),
+    branchAngleDeg: Object.fromEntries(Object.entries(isObj(t.branchAngleDeg) ? t.branchAngleDeg : (err("tuning.branchAngleDeg", "객체가 아님"), {})).filter(([k]) => !k.startsWith("_")).map(([k, v]) => [k, num(v, `tuning.branchAngleDeg.${k}`, -360, 360)])),
     baseRisePerSec: needMap(t.baseRisePerSec, "tuning.baseRisePerSec"),
     safety: {
       collision: num(s.collision, "tuning.safety.collision", 0, 1),
@@ -237,7 +244,7 @@ export function loadTBox(raw: unknown): TBox {
   const buildings = uniqueIds(
     list(root.buildings, "buildings").map((v, i): BuildingFunction => {
       const p = `buildings.${idOf(v, i)}`; // 오류 위치를 번호가 아니라 id로 보여 준다
-      const o = obj(v, p, ["id", "territoryRadius", "capacity", "workRequired", "affords"], ["buildBonusForOwner"]);
+      const o = obj(v, p, ["id", "territoryRadius", "capacity", "workRequired", "affords", "branch"], ["buildBonusForOwner"]);
       const affordsRaw = isObj(o.affords) ? o.affords : (err(`${p}.affords`, "객체가 아님"), {});
       const affords: Record<string, NeedMap> = {};
       for (const [act, eff] of Object.entries(affordsRaw)) {
@@ -255,6 +262,7 @@ export function loadTBox(raw: unknown): TBox {
         capacity: num(o.capacity, `${p}.capacity`, 1),
         workRequired: num(o.workRequired, `${p}.workRequired`),
         affords,
+        branch: String(o.branch),
       };
       if (o.buildBonusForOwner !== undefined) b.buildBonusForOwner = needMap(o.buildBonusForOwner, `${p}.buildBonusForOwner`);
       return b;
@@ -269,6 +277,9 @@ export function loadTBox(raw: unknown): TBox {
     if (!a.needsBuilding && !a.effects && a.id !== "Idle") err(`actions.${a.id}`, "효과가 없음");
   }
 
+  // 움막(root)이 아닌 건물의 가지는 방향이 정해져 있어야 부지를 놓을 수 있다
+  for (const b of buildings.values())
+    if (b.branch !== "root" && !(b.branch in tuning.branchAngleDeg)) err(`buildings.${b.id}.branch`, `tuning.branchAngleDeg에 '${b.branch}' 방향이 없음`);
   const buildEffects = needMap(root.buildEffects, "buildEffects");
   for (const b of buildings.values()) capCheck(sumMaps(buildEffects, b.buildBonusForOwner ?? {}), `Build(${b.id}, 자기 건물)`);
 

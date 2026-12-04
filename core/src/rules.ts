@@ -54,12 +54,25 @@ export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: M
   }
 
   for (const b of w.buildings.values()) {
-    if (!b.complete) continue;
     const fn = tbox.buildings.get(b.fn)!;
     if (occupants(w, b.id) - (r.task?.building === b.id ? 1 : 0) >= fn.capacity) continue;
+    // 건설 중 부지는 Build 후보만 준다. 효과는 buildEffects (자기 집 보너스는 집 주인이 생기는 연애 단계에서)
+    if (!b.complete) { out.push({ action: "Build", x: b.x, y: b.y, effects: tbox.buildEffects, building: b.id }); continue; }
     for (const [act, eff] of Object.entries(fn.affords)) {
       if (buildingActionAllowed[act]?.(w, r, b.id)) out.push({ action: act, x: b.x, y: b.y, effects: eff, building: b.id });
     }
   }
   return out;
+}
+
+// 건설 필요 판정 (U8). 지금 세워야 할 건물 기능 하나를 돌려준다. 부지도 '있음'으로 센다
+export function siteNeeded(w: World, tbox: TBox): string | null {
+  const bs = [...w.buildings.values()];
+  if (bs.filter((b) => !b.complete).length >= tbox.tuning.maxConcurrentSites) return null;
+  const count = (fn: string, completeOnly = false) => bs.filter((b) => b.fn === fn && (!completeOnly || b.complete)).length;
+  if (count("Hearth") === 0) return "Hearth";
+  if (w.residents.size >= tbox.livestock.firstPenPopulation && count("Enclosure") === 0) return "Enclosure";
+  if (count("Enclosure", true) > 0 && count("Butchery") === 0) return "Butchery";
+  // shortcut: 집 부지(빈 집 < 동거 대기 커플)는 연애가 생기는 단계에서 넣는다
+  return null;
 }

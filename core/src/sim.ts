@@ -1,8 +1,8 @@
 // 시계·시드 RNG·경계 함수 (HLD 3절 sim, 4절 루프, 6절 인터페이스)
 import { NEED_DIMS, type TBox } from "./ontology/tbox.ts";
 import { applyEffects, riseNeeds, temperature, utility, utilityPolicy, type DecisionPolicy } from "./agent.ts";
-import { candidates, type Candidate } from "./rules.ts";
-import { clampToScreen, crowdGrid, dist, territoryPoint, type Building, type Resident, type Rng, type World } from "./world.ts";
+import { candidates, siteNeeded, type Candidate } from "./rules.ts";
+import { clampToScreen, crowdGrid, dist, placeSite, territoryPoint, type Building, type Resident, type Rng, type World } from "./world.ts";
 
 export const DT = 1 / 30; // 고정 틱 (HLD 4절). 그래서 step()은 dt 인자를 받지 않는다
 
@@ -47,7 +47,7 @@ export function createSim(opts: SimOptions) {
   let heldId: number | undefined;
 
   // 움막은 메인 모니터 중앙에 완공 상태로 시작한다 (U8 마인드맵 루트)
-  const hut: Building = { id: w.nextId++, fn: "MainBuilding", x: opts.screen.w / 2, y: opts.screen.h / 2, complete: true };
+  const hut: Building = { id: w.nextId++, fn: "MainBuilding", x: opts.screen.w / 2, y: opts.screen.h / 2, complete: true, progress: 0 };
   w.buildings.set(hut.id, hut);
 
   const personalityIds = [...tbox.personalities.keys()];
@@ -80,6 +80,28 @@ export function createSim(opts: SimOptions) {
     const ok = cands.map((c) => ({ c, u: utility(tbox, w, r, c, false) })).filter((x) => x.u >= T.idleScore);
     if (!ok.length) { r.task = idle(r); return; }
     r.task = taskFrom(ok[policy.choose(ok.map((x) => x.u), temperature(tbox, r), rng)]!.c);
+  }
+
+  // 건축 한 틱: 진행률을 쌓고, 다 차면 완공하며 그 순간 일하던 주민 모두에게 효과를 주고 끝낸다. 계속 일하면 true
+  function buildTick(r: Resident, bId: number): boolean {
+    const b = w.buildings.get(bId);
+    if (!b || b.complete) { r.task = null; return false; }
+    b.progress += DT;
+    if (b.progress < tbox.buildings.get(b.fn)!.workRequired) return true;
+    b.complete = true;
+    for (const o of w.residents.values()) {
+      if (o.task?.building === bId && o.task.action === "Build" && o.task.phase === "perform") { applyEffects(o, o.task.effects); o.task = null; }
+    }
+    return false;
+  }
+
+  let nextSiteCheck = 0;
+  function siteRules(): void {
+    if (time < nextSiteCheck) return;
+    nextSiteCheck = time + 1; // 1초마다 판정
+    const fn = siteNeeded(w, tbox);
+    const p = fn && placeSite(w, tbox, fn);
+    if (fn && p) w.buildings.set(w.nextId, { id: w.nextId++, fn, x: p.x, y: p.y, complete: false, progress: 0, parent: p.parent });
   }
 
   function stepResident(r: Resident, crowd: Map<number, number>): void {
@@ -115,6 +137,8 @@ export function createSim(opts: SimOptions) {
         r.x += ((task.x - r.x) * stepPx) / d;
         r.y += ((task.y - r.y) * stepPx) / d;
       }
+    } else if (task.action === "Build" && !buildTick(r, task.building!)) {
+      // 부지가 이미 완공됐다: 효과 없이 끝낸다 (완공 순간 일하던 주민은 buildTick이 효과를 줬다)
     } else if ((task.performLeft -= DT) <= 0) {
       applyEffects(r, task.effects); // 총량 기준: 끝까지 해야 효과를 얻는다 (설계 4절)
       r.task = null;
@@ -125,6 +149,7 @@ export function createSim(opts: SimOptions) {
   return {
     step(): void {
       time += DT;
+      siteRules();
       const crowd = crowdGrid(w, T.crowdCellPx);
       for (const r of w.residents.values()) stepResident(r, crowd);
     },

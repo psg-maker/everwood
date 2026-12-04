@@ -9,7 +9,7 @@
     "distanceCost": 0.3,
     "angryTemperatureBonus": 0.05,
     "reevaluateSec": 2,
-    "walkSpeedPxPerSec": 35,
+    "walkSpeedPxPerSec": 40,
     "crowdCellPx": 64,
     "crowdMax": 6,
     "buildingBumpChance": 0.3,
@@ -17,6 +17,9 @@
     "actionDurationSec": 8,
     "reachPx": 24,
     "droppedSec": 0.6,
+    "buildingSpacingPx": 96,
+    "maxConcurrentSites": 2,
+    "branchAngleDeg": { "center": 90, "housing": 180, "livestock": 0 },
     "baseRisePerSec": {
       "rest": 0.003333,
       "appetite": 0.001667,
@@ -27,7 +30,7 @@
     },
     "safety": { "collision": 0.5, "lifted": 0.8, "calmPerSec": 0.033333 },
     "moveDrainPer100px": { "appetite": 0.01, "rest": 0.015 },
-    "_note": "결정값: effectsSumMax 1.6·idleScore 0.05·keepBonus 0.1(모두 [제안, U5]로 확정된 식의 값), appetite 10분에 0→1, 이동 drain 예시값, 화남 온도 +0.05. [제안] 이번에 정함: distanceCost 0.3, 나머지 상승 속도(rest 5분·social 4분·home 8분·explore 3분·production 4분), safety 사건량(충돌 0.5·들어올림 0.8)과 진정 30초. [제안, 12-04 3단계] initialNeedMax 0.5·actionDurationSec 8초·reachPx 24, Wander·Explore는 걷기 자체가 행동이라 durationSec 0. [제안, 12-04 5단계] droppedSec 0.6 (dropped 3프레임 재생 시간)."
+    "_note": "결정값: effectsSumMax 1.6·idleScore 0.05·keepBonus 0.1(모두 [제안, U5]로 확정된 식의 값), appetite 10분에 0→1, 이동 drain 예시값, 화남 온도 +0.05. [제안] 이번에 정함: distanceCost 0.3, 나머지 상승 속도(rest 5분·social 4분·home 8분·explore 3분·production 4분), safety 사건량(충돌 0.5·들어올림 0.8)과 진정 30초. [제안, 12-04 3단계] initialNeedMax 0.5·actionDurationSec 8초·reachPx 24, Wander·Explore는 걷기 자체가 행동이라 durationSec 0. [제안, 12-04 5단계] droppedSec 0.6 (dropped 3프레임 재생 시간). [제안, 12-04 6단계] buildingSpacingPx 96, 가지 방향 화덕(center) 아래 · 주거 왼쪽 · 목축 오른쪽. maxConcurrentSites 2는 U8 결정값."
   },
 
   "personalities": [
@@ -67,17 +70,17 @@
 
   "buildings": [
     {
-      "id": "MainBuilding", "territoryRadius": 400, "capacity": 300, "workRequired": 0,
+      "id": "MainBuilding", "branch": "root", "territoryRadius": 400, "capacity": 300, "workRequired": 0,
       "affords": { "Rest": { "rest": 0.6 }, "SeekShelter": { "safety": 0.6 } },
       "_note": "움막 = 공용 숙소 (U6). capacity 300 [제안]: 인구 상한과 같게 둬 숙소 부족을 막는다"
     },
     {
-      "id": "Hearth", "territoryRadius": 150, "capacity": 8, "workRequired": 30,
+      "id": "Hearth", "branch": "center", "territoryRadius": 150, "capacity": 8, "workRequired": 30,
       "affords": { "Rest": { "rest": 0.3, "social": 0.5 }, "Eat": { "appetite": 1.0 } },
       "_note": "Rest 효과는 설계 문서 예시값, Eat 1.0 = 1인분 (U7). capacity 8 [제안]"
     },
     {
-      "id": "Dwelling", "territoryRadius": 120, "capacity": 4, "workRequired": 60,
+      "id": "Dwelling", "branch": "housing", "territoryRadius": 120, "capacity": 4, "workRequired": 60,
       "affords": {
         "Rest": { "rest": 0.8 },
         "SeekShelter": { "safety": 0.8 },
@@ -88,12 +91,12 @@
       "_note": "자기 집 건축 = 생산 1.0 + 가정 0.5 (U6). capacity 4 [제안]: 연인 2 + 아기"
     },
     {
-      "id": "Enclosure", "territoryRadius": 200, "capacity": 10, "workRequired": 90,
+      "id": "Enclosure", "branch": "livestock", "territoryRadius": 200, "capacity": 10, "workRequired": 90,
       "affords": { "Feed": { "production": 0.5 }, "Herd": { "production": 0.6 } },
       "_note": "capacity 10 = 우리 1곳 10마리 (C10). 효과값 [제안]"
     },
     {
-      "id": "Butchery", "territoryRadius": 120, "capacity": 2, "workRequired": 60,
+      "id": "Butchery", "branch": "livestock", "territoryRadius": 120, "capacity": 2, "workRequired": 60,
       "affords": { "Slaughter": { "production": 0.8 } },
       "_note": "효과값·capacity [제안]"
     }

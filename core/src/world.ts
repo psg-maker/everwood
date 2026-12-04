@@ -9,6 +9,8 @@ export interface Building {
   x: number;
   y: number;
   complete: boolean;
+  progress: number; // 누적 작업량(인·초). workRequired에 닿으면 완공. 중단돼도 남는다 (U8)
+  parent?: number; // attachedTo: 마인드맵 부모. 움막은 없음
 }
 
 export interface Task {
@@ -77,4 +79,25 @@ export function crowdGrid(w: World, cell: number): Map<number, number> {
     g.set(k, (g.get(k) ?? 0) + 1);
   }
   return g;
+}
+
+// 마인드맵 배치 (U8): 새 부지는 자기 가지의 끝(가장 최근 건물)에서 가지 방향으로 간격만큼 떨어진 곳.
+// 막히면 ±30°로 갈라진다. 영역 안 · 화면 안 · 다른 건물과 간격 이상이어야 한다. 놓을 곳이 없으면 null (다음 판정 때 다시)
+export function placeSite(w: World, tbox: TBox, fn: string): { x: number; y: number; parent: number } | null {
+  const { buildingSpacingPx: gap, branchAngleDeg } = tbox.tuning;
+  const branch = tbox.buildings.get(fn)!.branch;
+  const all = [...w.buildings.values()];
+  const root = all.find((b) => tbox.buildings.get(b.fn)!.branch === "root");
+  if (!root) return null;
+  const sameBranch = all.filter((b) => tbox.buildings.get(b.fn)!.branch === branch);
+  const parent = branch === "center" || !sameBranch.length ? root : sameBranch[sameBranch.length - 1]!;
+  const ok = (x: number, y: number) =>
+    x >= gap / 2 && x <= w.screen.w - gap / 2 && y >= gap / 2 && y <= w.screen.h - gap / 2 &&
+    inTerritory(w, tbox, x, y) && all.every((b) => dist(x, y, b.x, b.y) >= gap / 2); // 최소 간격은 가지 길이의 절반: 같으면 ±30° 갈래(현 길이 약 0.52배)가 늘 막힌다
+  for (const off of [0, 30, -30]) {
+    const a = ((branchAngleDeg[branch]! + off) * Math.PI) / 180;
+    const x = parent.x + gap * Math.cos(a), y = parent.y + gap * Math.sin(a);
+    if (ok(x, y)) return { x, y, parent: parent.id };
+  }
+  return null; // shortcut: 가지 끝이 막히면 더 뻗지 않는다. 화면이 꽉 차는 문제가 실제로 보이면 다른 가지점을 찾게 한다
 }

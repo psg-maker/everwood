@@ -1,11 +1,11 @@
 /// <reference types="vite/client" />
 // view (HLD 3절): Core 스냅샷을 읽어 그리기만 한다. 상태 변경은 command로만 보낸다.
 import { getCurrentWindow, cursorPosition } from "@tauri-apps/api/window";
-import { createSim, loadTBox, DT, type Resident } from "@everwood/core";
+import { createSim, loadTBox, DT, type Building, type Resident } from "@everwood/core";
 import semantic from "@everwood/core/tbox/semantic.json";
 import presentation from "@everwood/core/tbox/presentation.json";
 
-const SCALE = 2; // shortcut: 16×24 스프라이트를 2배로 그린다. 화면 크기 상한(U12)을 정하면 바꾼다
+const SCALE = 1; // 스프라이트 원본 크기(16×24)로 그린다. 픽셀아트라 정수 배율만 쓴다 (1.5배면 칸 크기가 들쭉날쭉해진다)
 const W = 16 * SCALE, H = 24 * SCALE;
 
 const stage = document.querySelector<HTMLCanvasElement>("#stage")!;
@@ -45,6 +45,7 @@ function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; fra
     return { img: strip(r, "dropped"), frame: p < 0.5 ? 0 : p < 0.75 ? 1 : 2, lift: 0 };
   }
   if (r.task?.action === "Socialize" && r.task.phase === "perform") return loop("talk", 4, 4);
+  if (r.task?.action === "Build" && r.task.phase === "perform") return loop("build", 6, 4);
   if (r.task?.phase === "walk" && !r.held) {
     // 걷기 4박: 기본 → 왼다리 → 기본 → 오른다리, 8fps. 다리를 든 박자에 몸 1px 위로
     const beat = Math.floor(t * 8 + hash(r.id, 0) * 4) % 4;
@@ -55,25 +56,55 @@ function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; fra
   if (phase % 4 < 0.15) return { img: strip(r, "idle"), frame: 1, lift: 0 };
   const h = hash(r.id, Math.floor(t / 3) + 2);
   return { img: strip(r, "idle"), frame: h < 0.125 ? 2 : h < 0.25 ? 3 : 0, lift: 0 };
-  // shortcut: build·feed·carry·childcare·충돌 반응은 그 행동이 생기는 6단계에서 여기 더한다
+  // shortcut: feed·carry·childcare·충돌 반응은 그 행동이 생기면 여기 더한다
 }
 
 // 건물 안에서 하는 행동(쉬기 등)을 하는 동안은 건물 안에 들어간 것으로 보고 그리지 않는다
-const inside = (r: Readonly<Resident>) => r.task?.building !== undefined && r.task.phase === "perform" && !r.held;
+// 건축 중인 주민은 부지 둘레에 흩어 세운다 (Core 위치는 부지 중심 한 점이라 겹치기 때문. 표시만 옮긴다)
+const inside = (r: Readonly<Resident>) => r.task?.building !== undefined && r.task.phase === "perform" && r.task.action !== "Build" && !r.held;
+function posOf(r: Readonly<Resident>): { x: number; y: number } {
+  if (r.task?.action !== "Build" || r.task.phase !== "perform" || r.held) return r;
+  const a = hash(r.id, 7) * Math.PI * 2;
+  return { x: r.x + Math.cos(a) * 18, y: r.y + 6 + Math.sin(a) * 8 };
+}
 // 그리는 순서 = 발 y 오름차순 (3.8절: 아래쪽이 앞)
-const drawOrder = () => [...sim.snapshot().residents.values()].filter((r) => !inside(r)).sort((a, b) => a.y - b.y);
+const drawOrder = () =>
+  [...sim.snapshot().residents.values()].filter((r) => !inside(r)).map((r) => ({ r, ...posOf(r) })).sort((a, b) => a.y - b.y);
 
 // 커서 아래 주민. 나중에 그린(앞에 있는) 것부터 찾는다. 판정 기준은 그려진 스프라이트 사각형 (HLD 3절)
 function pick(x: number, y: number): Readonly<Resident> | undefined {
   const rs = drawOrder();
   for (let i = rs.length - 1; i >= 0; i--) {
-    const r = rs[i]!;
-    if (x >= r.x - W / 2 && x < r.x + W / 2 && y >= r.y - H && y < r.y) return r;
+    const p = rs[i]!;
+    if (x >= p.x - W / 2 && x < p.x + W / 2 && y >= p.y - H && y < p.y) return p.r;
   }
 }
 
+function drawBuilding(b: Readonly<Building>, t: number) {
+  // shortcut: 건물 외형(복셀 렌더링, 3.8절)이 나오기 전 임시 도형. 기준 = 건물 좌표(중심)
+  const { x, y } = b;
+  if (!b.complete) {
+    // 부지: 말뚝 네 개 + 진행률 막대
+    ctx.fillStyle = "#8a5a3a";
+    for (const [dx, dy] of [[-14, -6], [14, -6], [-14, 6], [14, 6]]) ctx.fillRect(x + dx! - 1, y + dy! - 5, 2, 6);
+    const p = Math.min(b.progress / tbox.buildings.get(b.fn)!.workRequired, 1);
+    ctx.fillStyle = "#0008"; ctx.fillRect(x - 15, y + 10, 30, 3);
+    ctx.fillStyle = "#e0c060"; ctx.fillRect(x - 15, y + 10, Math.round(30 * p), 3);
+    return;
+  }
+  if (b.fn === "Hearth") {
+    // 돌 둘레 + 깜빡이는 불
+    ctx.fillStyle = "#777";
+    for (let i = 0; i < 8; i++) ctx.fillRect(Math.round(x + Math.cos(i * 0.785) * 9) - 2, Math.round(y + Math.sin(i * 0.785) * 5) - 2, 4, 3);
+    const f = Math.floor(t * 6) % 2;
+    ctx.fillStyle = "#e8883a"; ctx.fillRect(x - 3, y - 7 - f, 6, 7 + f);
+    ctx.fillStyle = "#f0d060"; ctx.fillRect(x - 1, y - 4, 2, 4);
+    return;
+  }
+  if (b.fn !== "MainBuilding") { ctx.fillStyle = "#7a5a3a"; ctx.fillRect(x - 12, y - 10, 24, 18); return; } // 아직 그림 없는 건물
+  drawHut(x, y);
+}
 function drawHut(x: number, y: number) {
-  // shortcut: 움막 외형(복셀 렌더링, 3.8절)이 나오기 전 임시 도형. 중심 = 건물 좌표
   ctx.fillStyle = "#7a5a3a";
   ctx.fillRect(x - 24, y - 8, 48, 24);
   ctx.fillStyle = "#a8743c";
@@ -99,11 +130,11 @@ function loop(now: number) {
   if (ticks === 3) acc = Math.min(acc, TICK_MS);
 
   ctx.clearRect(0, 0, stage.width, stage.height);
-  for (const b of sim.snapshot().buildings.values()) drawHut(b.x, b.y);
   const t = sim.snapshot().time;
-  for (const r of drawOrder()) {
+  for (const b of sim.snapshot().buildings.values()) drawBuilding(b, t);
+  for (const { r, x, y } of drawOrder()) {
     const { img, frame, lift } = frameOf(r, t);
-    ctx.drawImage(img, frame * 16, 0, 16, 24, Math.round(r.x - W / 2), Math.round(r.y - H) - lift * SCALE, W, H);
+    ctx.drawImage(img, frame * 16, 0, 16, 24, Math.round(x - W / 2), Math.round(y - H) - lift * SCALE, W, H);
   }
 
   if (now - lastReport > 2000) {
@@ -151,8 +182,9 @@ stage.addEventListener("pointerdown", (e) => {
   const r = pick(e.clientX, e.clientY);
   if (!r) return;
   held = true;
-  grabDX = e.clientX - r.x;
-  grabDY = e.clientY - r.y;
+  const p = posOf(r);
+  grabDX = e.clientX - p.x;
+  grabDY = e.clientY - p.y;
   sim.command({ type: "pick", id: r.id });
   stage.setPointerCapture(e.pointerId);
 });

@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { loadTBox, NEED_DIMS, createSim, DT, type Resident } from "../src/index.ts";
 import { utility, riseNeeds, temperature, utilityPolicy } from "../src/agent.ts";
 import { candidates } from "../src/rules.ts";
-import { crowdGrid, inTerritory, type World } from "../src/world.ts";
+import { crowdGrid, inTerritory, placeSite, type World } from "../src/world.ts";
+import { siteNeeded } from "../src/rules.ts";
 import { seededRng } from "../src/sim.ts";
 
 const tbox = loadTBox(JSON.parse(readFileSync(new URL("../tbox/semantic.json", import.meta.url), "utf8")));
@@ -22,7 +23,7 @@ function world(rs: Resident[]): World {
   return {
     screen,
     residents: new Map(rs.map((r) => [r.id, r])),
-    buildings: new Map([[100, { id: 100, fn: "MainBuilding", x: 960, y: 540, complete: true }]]),
+    buildings: new Map([[100, { id: 100, fn: "MainBuilding", x: 960, y: 540, complete: true, progress: 0 }]]),
     nextId: 200,
   };
 }
@@ -137,4 +138,34 @@ test("10분 실행: 모두 화면 안에 있고, 각자 여러 행동을 하며,
   for (const r of sim.snapshot().residents.values()) {
     assert.ok(r.needs[ix("rest")]! < 0.95 && r.needs[ix("explore")]! < 0.95, `주민 ${r.id} 욕구 ${r.needs.map((n) => n.toFixed(2))}`);
   }
+});
+
+test("건축: 화덕이 없으면 1초 안에 움막 아래 가지에 부지가 생기고, 주민이 지어 완공한다", () => {
+  const sim = createSim({ seed: 42, tbox, screen });
+  run(sim, 1.1);
+  const site = [...sim.snapshot().buildings.values()].find((b) => b.fn === "Hearth")!;
+  assert.ok(site && !site.complete);
+  assert.deepEqual([Math.round(site.x), Math.round(site.y)], [960, 540 + 96]); // center 가지 = 아래(90°), 간격 96
+  let doneAt = -1;
+  for (let i = 0; i < 10 * 60 * 30 && doneAt < 0; i++) { sim.step(); if (site.complete) doneAt = sim.snapshot().time; }
+  assert.ok(doneAt > 0, "10분 안에 완공되지 않음");
+  assert.ok(site.progress >= tbox.buildings.get("Hearth")!.workRequired);
+  // 완공 후에는 먹기가 가능하다
+  let ate = false;
+  for (let i = 0; i < 10 * 60 * 30 && !ate; i++) { sim.step(); for (const r of sim.snapshot().residents.values()) if (r.task?.action === "Eat") ate = true; }
+  assert.ok(ate, "완공 후 10분 동안 아무도 먹지 않음");
+});
+
+test("건축: 동시 부지는 최대 2곳, 가지 끝이 막히면 ±30°로 갈라진다", () => {
+  const w = world([]);
+  w.buildings.set(1, { id: 1, fn: "Hearth", x: 0, y: 0, complete: false, progress: 0 });
+  w.buildings.set(2, { id: 2, fn: "Enclosure", x: 0, y: 0, complete: false, progress: 0 });
+  assert.equal(siteNeeded(w, tbox), null);
+
+  const v = world([]);
+  v.buildings.set(5, { id: 5, fn: "Dwelling", x: 960, y: 540 + 96, complete: true, progress: 60 });
+  const p = placeSite(v, tbox, "Hearth")!; // center 가지는 움막에서 바로 뻗는다: 90°가 막혀 120° 또는 60°
+  const deg = Math.round((Math.atan2(p.y - 540, p.x - 960) * 180) / Math.PI);
+  assert.equal(deg, 120);
+  assert.equal(p.parent, 100);
 });
