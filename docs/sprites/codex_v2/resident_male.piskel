@@ -1,0 +1,16 @@
+{
+    "modelVersion":  2,
+    "piskel":  {
+                   "layers":  [
+                                  "{\"chunks\":[{\"base64PNG\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAYCAYAAADzoH0MAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAADUSURBVDhPxZHBCcJAEEVTySLiyUMKsIKQUizBEjxYQyoQxBa8eBHBHqzAm4eVHZhl9mU3GwTxw4Mw+e8TtGl+Eeecz8FeNqHY973AgeqIypQIPQlL79spge/pxwGKZHLAlnKifabflMqlG30ZeA2DQFmx7+lLKFx3W4F3eklYJuwX87V47zofOLRtlMOz3tlPoiU7YuXqiBUpzfqKXDl3oxdT+mQ7EqAXoz8aRWXWP7JZL/0U7I/yfJy9cjnuBXtjfxQr682OpO1M/jvQrhbeUruHfADYnA171cNM6AAAAABJRU5ErkJggg==\",\"layout\":[[0]]}],\"name\":\"Resident\",\"opacity\":1,\"frameCount\":1}"
+                              ],
+                   "name":  "resident_male",
+                   "width":  16,
+                   "description":  "hot_red",
+                   "hiddenFrames":  [
+
+                                    ],
+                   "fps":  1,
+                   "height":  24
+               }
+}

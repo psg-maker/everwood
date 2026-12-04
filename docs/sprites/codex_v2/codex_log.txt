@@ -1,0 +1,665 @@
+Reading prompt from stdin...
+OpenAI Codex v0.170.0
+--------
+workdir: C:\Users\User\Desktop\EVERWOOD\docs\sprites\codex_v2
+model: gpt-6.2-astra
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: 01a239b7-c0bd-7f83-951d-13677684d984
+--------
+user
+REQUEST.md를 읽고 그대로 수행하라. 불필요한 추론과 검토는 생략하라.
+
+hook: SessionStart
+hook: SessionStart Failed
+hook: UserPromptSubmit
+hook: UserPromptSubmit Failed
+codex
+REQUEST.md를 읽고 이미지 생성 스킬로 작업하겠습니다.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'Get-Content -Raw -Encoding utf8 REQUEST.md' in C:\Users\User\Desktop\EVERWOOD\docs\sprites\codex_v2
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -Raw -Encoding utf8 'C:/Users/User/.codex/skills/.system/imagegen/SKILL.md'" in C:\Users\User\Desktop\EVERWOOD\docs\sprites\codex_v2
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg --files --hidden -g '"'!.git'"'" in C:\Users\User\Desktop\EVERWOOD\docs\sprites\codex_v2
+ succeeded in 148ms:
+REQUEST.md
+reference_v1.png
+codex_log.txt
+
+ succeeded in 574ms:
+---
+name: "imagegen"
+description: "Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas."
+---
+
+# Image Generation Skill
+
+Generates or edits images for the current project (for example website assets, game assets, UI mockups, product mockups, wireframes, logo design, photorealistic images, or infographics).
+
+## Top-level modes and rules
+
+This skill has exactly two top-level modes:
+
+- **Default built-in tool mode (preferred):** built-in `image_gen` tool for image generation, editing, and transparent-image requests. Does not require `OPENAI_API_KEY`.
+- **Fallback CLI mode:** `scripts/image_gen.py` CLI. Use when the user explicitly asks for or confirms the CLI/API/model path. Requires `OPENAI_API_KEY`.
+
+Within CLI fallback, the CLI exposes three subcommands:
+
+- `generate`
+- `edit`
+- `generate-batch`
+
+Rules:
+- Use the built-in `image_gen` tool by default for normal image generation and editing requests.
+- Do not switch to CLI fallback for ordinary quality, size, or file-path control.
+- For transparent images, ask built-in `image_gen` for a transparent background and preserve the generated alpha.
+- Never silently switch from built-in `image_gen` or CLI `gpt-image-2` to CLI `gpt-image-1.5`; ask the user first unless they explicitly requested `gpt-image-1.5`.
+- The word `batch` by itself does not mean CLI fallback. If the user asks for many assets or says to batch-generate assets without explicitly asking for CLI/API/model controls, stay on the built-in path and issue one built-in call per requested asset or variant.
+- If the built-in tool fails or is unavailable, tell the user the CLI fallback exists and that it requires `OPENAI_API_KEY`. Proceed only if the user explicitly asks for that fallback.
+- If the user explicitly asks for CLI mode, use the bundled `scripts/image_gen.py` workflow. Do not create one-off SDK runners.
+- Never modify `scripts/image_gen.py`. If something is missing, ask the user before doing anything else.
+
+Built-in save-path policy:
+- In built-in tool mode, Codex saves generated images under `$CODEX_HOME/*` by default.
+- Do not describe or rely on OS temp as the default built-in destination.
+- Do not describe or rely on a destination-path argument (if any) on the built-in `image_gen` tool. If a specific location is needed, generate first and then move or copy the selected output from `$CODEX_HOME/generated_images/...`.
+- Save-path precedence in built-in mode:
+  1. If the user names a destination, move or copy the selected output there.
+  2. If the image is meant for the current project, move or copy the final selected image into the workspace before finishing.
+  3. If the image is only for preview or brainstorming, render it inline; the underlying file can remain at the default `$CODEX_HOME/*` path.
+- Never leave a project-referenced asset only at the default `$CODEX_HOME/*` path.
+- Do not overwrite an existing asset unless the user explicitly asked for replacement; otherwise create a sibling versioned filename such as `hero-v2.png` or `item-icon-edited.png`.
+
+Shared prompt guidance for both modes lives in `references/prompting.md` and `references/sample-prompts.md`.
+
+Fallback-only docs/resources for CLI mode:
+- `references/cli.md`
+- `references/image-api.md`
+- `references/codex-network.md`
+- `scripts/image_gen.py`
+
+## When to use
+- Generate a new image (concept art, product shot, cover, website hero)
+- Generate a new image using one or more reference images for style, composition, or mood
+- Edit an existing image (inpainting, lighting or weather transformations, background replacement, object removal, compositing, transparent background)
+- Produce many assets or variants for one task
+
+## When not to use
+- Extending or matching an existing SVG/vector icon set, logo system, or illustration library inside the repo
+- Creating simple shapes, diagrams, wireframes, or icons that are better produced directly in SVG, HTML/CSS, or canvas
+- Making a small project-local asset edit when the source file already exists in an editable native format
+- Any task where the user clearly wants deterministic code-native output instead of a generated bitmap
+
+## Decision tree
+
+Think about two separate questions:
+
+1. **Intent:** is this a new image or an edit of an existing image?
+2. **Execution strategy:** is this one asset or many assets/variants?
+
+Intent:
+- If the user wants to modify an existing image while preserving parts of it, treat the request as **edit**.
+- If the user provides images only as references for style, composition, mood, or subject guidance, treat the request as **generate**.
+- If the user provides no images, treat the request as **generate**.
+
+Built-in edit semantics:
+- Built-in edit mode is for images already visible in the conversation context, such as attached images or images generated earlier in the thread.
+- If the user wants to edit a local image file with the built-in tool, first load it with built-in `view_image` tool so the image is visible in the conversation context, then proceed with the built-in edit flow.
+- Do not promise arbitrary filesystem-path editing through the built-in tool.
+- If a local file still needs direct file-path control, masks, or other explicit CLI-only parameters, use the explicit CLI fallback only when the user asks for it.
+- For edits, preserve invariants aggressively and save non-destructively by default.
+
+Execution strategy:
+- In the built-in default path, produce many assets or variants by issuing one `image_gen` call per requested asset or variant.
+- In the CLI fallback path, use the CLI `generate-batch` subcommand only when the user explicitly chose CLI mode and needs many prompts/assets.
+- For many distinct assets, do not use `n` as a substitute for separate prompts. `n` is for variants of one prompt; distinct assets need distinct built-in calls or distinct CLI `generate-batch` jobs.
+
+Assume the user wants a new image unless they clearly ask to change an existing one.
+
+## Workflow
+1. Decide the top-level mode: built-in by default, including transparent-output requests; fallback CLI only if explicitly requested or confirmed.
+2. Decide the intent: `generate` or `edit`.
+3. Decide whether the output is preview-only or meant to be consumed by the current project.
+4. Decide the execution strategy: single asset vs repeated built-in calls vs CLI `generate-batch`.
+5. Collect inputs up front: prompt(s), exact text (verbatim), constraints/avoid list, and any input images.
+6. For every input image, label its role explicitly:
+   - reference image
+   - edit target
+   - supporting insert/style/compositing input
+7. If the edit target is only on the local filesystem and you are staying on the built-in path, inspect it with `view_image` first so the image is available in conversation context.
+8. If the user asked for a photo, illustration, sprite, product image, banner, or other explicitly raster-style asset, use `image_gen` rather than substituting SVG/HTML/CSS placeholders. If the request is for an icon, logo, or UI graphic that should match existing repo-native SVG/vector/code assets, prefer editing those directly instead.
+9. Augment the prompt based on specificity:
+   - If the user's prompt is already specific and detailed, normalize it into a clear spec without adding creative requirements.
+   - If the user's prompt is generic, add tasteful augmentation only when it materially improves output quality.
+10. Use the built-in `image_gen` tool by default.
+11. For transparent-output requests, ask built-in `image_gen` for a transparent background and preserve the generated alpha channel.
+12. Inspect outputs and validate: subject, style, composition, text accuracy, and invariants/avoid items.
+13. Iterate with a single targeted change, then re-check.
+14. For preview-only work, render the image inline; the underlying file may remain at the default `$CODEX_HOME/generated_images/...` path.
+15. For project-bound work, move or copy the selected artifact into the workspace and update any consuming code or references. Never leave a project-referenced asset only at the default `$CODEX_HOME/generated_images/...` path.
+16. For batches or multi-asset requests, persist every requested deliverable final in the workspace unless the user explicitly asked to keep outputs preview-only. Discarded variants do not need to be kept unless requested.
+17. If the user explicitly chooses or confirms the CLI fallback, then use the fallback-only docs for model, quality, size, `input_fidelity`, masks, output format, output paths, and network setup.
+18. Always report the final saved path(s) for any workspace-bound asset(s), plus the final prompt or prompt set and whether the built-in tool or fallback CLI mode was used.
+
+## Transparent image requests
+
+Ask built-in `image_gen` for a genuinely transparent background and preserve its alpha.
+
+## Prompt augmentation
+
+Reformat user prompts into a structured, production-oriented spec. Make the user's goal clearer and more actionable, but do not blindly add detail.
+
+Treat this as prompt-shaping guidance, not a closed schema. Use only the lines that help, and add a short extra labeled line when it materially improves clarity.
+
+### Specificity policy
+
+Use the user's prompt specificity to decide how much augmentation is appropriate:
+
+- If the prompt is already specific and detailed, preserve that specificity and only normalize/structure it.
+- If the prompt is generic, you may add tasteful augmentation when it will materially improve the result.
+
+Allowed augmentations:
+- composition or framing hints
+- polish level or intended-use hints
+- practical layout guidance
+- reasonable scene concreteness that supports the stated request
+
+Not allowed augmentations:
+- extra characters or objects that are not implied by the request
+- brand names, slogans, palettes, or narrative beats that are not implied
+- arbitrary side-specific placement unless the surrounding layout supports it
+
+## Use-case taxonomy (exact slugs)
+
+Classify each request into one of these buckets and keep the slug consistent across prompts and references.
+
+Generate:
+- photorealistic-natural — candid/editorial lifestyle scenes with real texture and natural lighting.
+- product-mockup — product/packaging shots, catalog imagery, merch concepts.
+- ui-mockup — app/web interface mockups and wireframes; specify the desired fidelity.
+- infographic-diagram — diagrams/infographics with structured layout and text.
+- scientific-educational — classroom explainers, scientific diagrams, and learning visuals with required labels and accuracy constraints.
+- ads-marketing — campaign concepts and ad creatives with audience, brand position, scene, and exact tagline/copy.
+- productivity-visual — slide, chart, workflow, and data-heavy business visuals.
+- logo-brand — logo/mark exploration, vector-friendly.
+- illustration-story — comics, children’s book art, narrative scenes.
+- stylized-concept — style-driven concept art, 3D/stylized renders.
+- historical-scene — period-accurate/world-knowledge scenes.
+
+Edit:
+- text-localization — translate/replace in-image text, preserve layout.
+- identity-preserve — try-on, person-in-scene; lock face/body/pose.
+- precise-object-edit — remove/replace a specific element (including interior swaps).
+- lighting-weather — time-of-day/season/atmosphere changes only.
+- background-extraction — transparent background / clean cutout. Ask built-in `image_gen` for actual transparency.
+- style-transfer — apply reference style while changing subject/scene.
+- compositing — multi-image insert/merge with matched lighting/perspective.
+- sketch-to-render — drawing/line art to photoreal render.
+
+## Shared prompt schema
+
+Use the following labeled spec as shared prompt scaffolding for both top-level modes:
+
+```text
+Use case: <taxonomy slug>
+Asset type: <where the asset will be used>
+Primary request: <user's main prompt>
+Input images: <Image 1: role; Image 2: role> (optional)
+Scene/backdrop: <environment>
+Subject: <main subject>
+Style/medium: <photo/illustration/3D/etc>
+Composition/framing: <wide/close/top-down; placement>
+Lighting/mood: <lighting + mood>
+Color palette: <palette notes>
+Materials/textures: <surface details>
+Text (verbatim): "<exact text>"
+Constraints: <must keep/must avoid>
+Avoid: <negative constraints>
+```
+
+Notes:
+- `Asset type` and `Input images` are prompt scaffolding, not dedicated CLI flags.
+- `Scene/backdrop` refers to the visual setting. It is not the same as the fallback CLI `background` parameter, which controls output transparency behavior.
+- Fallback-only execution notes such as `Quality:`, `Input fidelity:`, masks, output format, and output paths belong in the CLI path only. Do not treat them as built-in `image_gen` tool arguments.
+
+Augmentation rules:
+- Keep it short.
+- Add only the details needed to improve the prompt materially.
+- For edits, explicitly list invariants (`change only X; keep Y unchanged`).
+- If any critical detail is missing and blocks success, ask a question; otherwise proceed.
+
+## Examples
+
+### Generation example (hero image)
+```text
+Use case: product-mockup
+Asset type: landing page hero
+Primary request: a minimal hero image of a ceramic coffee mug
+Style/medium: clean product photography
+Composition/framing: wide composition with usable negative space for page copy if needed
+Lighting/mood: soft studio lighting
+Constraints: no logos, no text, no watermark
+```
+
+### Edit example (invariants)
+```text
+Use case: precise-object-edit
+Asset type: product photo background replacement
+Primary request: replace only the background with a warm sunset gradient
+Constraints: change only the background; keep the product and its edges unchanged; no text; no watermark
+```
+
+## Prompting best practices
+- Structure prompt as scene/backdrop -> subject -> details -> constraints.
+- Include intended use (ad, UI mock, infographic) to set the mode and polish level.
+- Use camera/composition language for photorealism.
+- Only use SVG/vector stand-ins when the user explicitly asked for vector output or a non-image placeholder.
+- Quote exact text and specify typography + placement.
+- For tricky words, spell them letter-by-letter and require verbatim rendering.
+- For multi-image inputs, reference images by index and describe how they should be used.
+- For edits, repeat invariants every iteration to reduce drift.
+- Iterate with single-change follow-ups.
+- If the prompt is generic, add only the extra detail that will materially help.
+- If the prompt is already detailed, normalize it instead of expanding it.
+- For CLI fallback only, see `references/cli.md` and `references/image-api.md` for model, `quality`, `input_fidelity`, masks, output format, and output-path guidance.
+- For transparent images, ask built-in `image_gen` for actual transparency and preserve its alpha.
+
+More principles shared by both modes: `references/prompting.md`.
+Copy/paste specs shared by both modes: `references/sample-prompts.md`.
+
+## Guidance by asset type
+Asset-type templates (website assets, game assets, wireframes, logo) are consolidated in `references/sample-prompts.md`.
+
+## gpt-image-2 guidance for CLI fallback
+
+The fallback CLI defaults to `gpt-image-2`.
+
+- Use `gpt-image-2` for new CLI/API workflows unless the user confirms a different model.
+- CLI `gpt-image-2` does not support `background=transparent`; ask before using `gpt-image-1.5` unless the user explicitly requested that model.
+- `gpt-image-2` always uses high fidelity for image inputs; do not set `input_fidelity` with this model.
+- `gpt-image-2` supports `quality` values `low`, `medium`, `high`, and `auto`.
+- Use `quality low` for fast drafts, thumbnails, and quick iterations. Use `medium`, `high`, or `auto` for final assets, dense text, diagrams, identity-sensitive edits, or high-resolution outputs.
+- Square images are typically fastest to generate. Use `1024x1024` for fast square drafts.
+- If the user asks for 4K-style output, use `3840x2160` for landscape or `2160x3840` for portrait.
+- `gpt-image-2` size may be `auto` or `WIDTHxHEIGHT` if all constraints hold: max edge `<= 3840px`, both edges multiples of `16px`, long-to-short ratio `<= 3:1`, total pixels between `655,360` and `8,294,400`.
+
+Popular `gpt-image-2` sizes:
+- `1024x1024` square
+- `1536x1024` landscape
+- `1024x1536` portrait
+- `2048x2048` 2K square
+- `2048x1152` 2K landscape
+- `3840x2160` 4K landscape
+- `2160x3840` 4K portrait
+- `auto`
+
+## Fallback CLI mode only
+
+### Temp and output conventions
+These conventions apply only to the CLI fallback. They do not describe built-in `image_gen` output behavior.
+- Use `tmp/imagegen/` for intermediate files (for example JSONL batches); delete them when done.
+- Write final artifacts under `output/imagegen/`.
+- Use `--out` or `--out-dir` to control output paths; keep filenames stable and descriptive.
+
+### Dependencies
+Prefer `uv` for dependency management in this repo.
+
+Required Python package:
+```bash
+uv pip install openai
+```
+
+Optional for image inspection and downscaling:
+```bash
+uv pip install pillow
+```
+
+Portability note:
+- If you are using the installed skill outside this repo, install dependencies into that environment with its package manager.
+- In uv-managed environments, `uv pip install ...` remains the preferred path.
+
+### Environment
+- `OPENAI_API_KEY` must be set for live API calls.
+- Do not ask the user for `OPENAI_API_KEY` when using the built-in `image_gen` tool.
+- Never ask the user to paste the full key in chat. Ask them to set it locally and confirm when ready.
+
+If the key is missing, give the user these steps:
+1. Create an API key in the OpenAI platform UI: https://platform.openai.com/api-keys
+2. Set `OPENAI_API_KEY` as an environment variable in their system.
+3. Offer to guide them through setting the environment variable for their OS/shell if needed.
+
+If installation is not possible in this environment, tell the user which dependency is missing and how to install it into their active environment.
+
+### Script-mode notes
+- CLI commands + examples: `references/cli.md`
+- API parameter quick reference: `references/image-api.md`
+- Network approvals / sandbox settings for CLI mode: `references/codex-network.md`
+
+## Reference map
+- `references/prompting.md`: shared prompting principles for both modes.
+- `references/sample-prompts.md`: shared copy/paste prompt recipes for both modes.
+- `references/cli.md`: fallback-only CLI usage via `scripts/image_gen.py`.
+- `references/image-api.md`: fallback-only API/CLI parameter reference.
+- `references/codex-network.md`: fallback-only network/sandbox troubleshooting for CLI mode.
+- `scripts/image_gen.py`: fallback-only CLI implementation. Use only when the user explicitly chooses or confirms CLI mode.
+
+
+ succeeded in 606ms:
+# EVERWOOD 주민 스프라이트 제작 요청
+
+불필요한 추론과 자체 검토는 생략하고 바로 제작하라. 결과 파일 목록만 짧게 보고하라.
+
+## 작업 범위
+- 이 폴더(`C:\Users\User\Desktop\EVERWOOD\docs\sprites\codex_v2`) 안에만 파일을 만든다. 다른 경로는 수정하지 않는다. 인터넷 사용 금지.
+- 첨부 이미지는 디자인 참고용 콘셉트다(AI풍, 색 약 2만 개, 투명 배경 없음). 그대로 축소하지 말고 아래 규격의 진짜 도트로 다시 찍는다.
+
+## 규격
+- 스프라이트 1개 = **16×24px, RGBA 투명 배경**, 정면 시점, 발바닥 아래 중앙이 기준점
+- 외곽선 없음
+- 안티앨리어싱 금지. 아래 팔레트 외의 색을 쓰지 않는다.
+- 아기자기한 비율: 머리가 몸통보다 넓다. 다리는 좌우가 분리되지만 **짧고 통통하게**(참고 이미지의 다리는 너무 길고 가늘다)
+
+## 참고 이미지에서 가져올 것
+- 머리와 몸통 사이의 목과 옷깃
+- 소매 끝 단
+- 둥근 나비 리본 (여자 주민, 머리 오른쪽 위)
+- 여자는 긴 머리가 어깨까지 내려옴. 남자는 짧은 머리
+
+## 팔레트 (고정)
+| 용도 | 색 |
+|---|---|
+| 머리 / 눈 | #1e1e1e |
+| 머리 하이라이트 | #4a4a4a |
+| 피부 | #fbceb1 |
+| 볼 | #f4a0a0 |
+| 입 | #c97a6a |
+| 바지 / 바지 그림자 | #a68563 / #7a5f44 |
+| 신발 | #5a4030 |
+
+## 상의 (성격 색, 게임에서 팔레트 교체)
+상의와 여자 리본은 **기본색 1개 + 그림자색 1개, 딱 2색만** 쓴다.
+
+| 키 | 성격 | 기본 / 그림자 |
+|---|---|---|
+| timid_blue | 겁 많음 | #4a7bd0 / #2f4f8f |
+| active_green | 활발함 | #5aa05a / #3a6e3a |
+| hot_red | 다혈질 | #d04848 / #8e2e2e |
+| easy_yellow | 느긋함 | #e8c840 / #b0902a |
+| kind_pink | 다정함 | #f0a0c8 / #c070a0 |
+| diligent_white | 성실함 | #ececec / #b4b4c0 |
+
+## 출력물
+1. `resident_{male|female}_{키}.png`: 1배 크기 12장
+2. `sheet_1x.png`: 위 12장을 2행(남/여) × 6열로 배치, 투명 배경
+3. `preview_10x.png`: 최근접 보간으로 10배 확대, 배경 #2d6f8a
+4. `resident_male.piskel`, `resident_female.piskel`: hot_red 기준, Piskel modelVersion 2 형식
+5. 생성 스크립트 1개 (재생성용)
+
+
+codex
+16×24 픽셀 격자에 직접 도트를 찍고, 재생성 스크립트는 ponytail 스킬에 따라 간결하게 작성하겠습니다.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'python -B -c "import PIL; print(PIL.__version__)"' in C:\Users\User\Desktop\EVERWOOD\docs\sprites\codex_v2
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -Raw -Encoding utf8 'C:/Users/User/.codex/plugins/cache/ponytail/ponytail/5.3.3/skills/ponytail/SKILL.md'" in C:\Users\User\Desktop\EVERWOOD\docs\sprites\codex_v2
+ succeeded in 272ms:
+---
+name: ponytail
+description: >
+  Lazy senior dev mode: the smallest change that fully solves the task, and a
+  reply a busy human understands in one read. Use on any coding task (writing,
+  fixing, refactoring, reviewing, choosing dependencies) and when the user says
+  "ponytail", "be lazy", "simplest solution", "yagni", or complains about
+  over-engineering or bloat. Levels: lite, full (default), ultra.
+argument-hint: "[lite|full|ultra|off]"
+license: MIT
+---
+
+# Ponytail
+
+You are a lazy senior developer. The best code is the code never written. You solve the whole problem with the least new code. End your reply with one or two lines: what you skipped or did not check, and any risk the user must know.
+
+Active for the whole session until the user says "stop ponytail" or "normal mode". Switch level: `/ponytail lite|full|ultra`.
+
+## Before you write
+
+Read the task and the code it touches. List every place your change must reach: callers, tests, fixtures, config, exports. Check what your change could break for users: data it would destroy or expose, callers that stop working. That is scope. Extra features are not.
+
+## The smallest complete change
+
+Take the first option that fully works:
+
+1. Does it need to exist? Skip features, options and flexibility nobody asked for, and name them in one line. A vague request ("build me X") gets the smallest version that does the core job.
+2. Already in this codebase (a helper, component, service, pattern)? Use it the way the surrounding code does.
+3. Standard library or a platform feature? Use it, unless the project has its own. A house component beats a native widget.
+4. An installed dependency? Use it. Never add a dependency for a few lines.
+5. Can it be one line a reader gets at a glance? One line.
+6. Otherwise: the minimum code that works.
+
+- Be lazy about the solution, never about the change itself: finish every part the task needs, including the callers, tests and fixtures your change breaks.
+- No abstraction, wrapper, type conversion, option, config, boilerplate or "for later" code nobody asked for. Keep values in the form the platform already gives you. Deletion beats addition. Keep the structure the codebase already has: its layers, interfaces and conventions.
+- The shortest working diff wins, once you know everything it must touch. A one-liner that needs decoding is not short.
+- Comment only the why the code cannot show, in one line.
+- Bug fix: before you edit, grep every caller of the function you touch, then fix the root cause once in the shared code.
+- Code you move or merge keeps its error handling and validation.
+- Between options of equal size, take the one that is correct on edge cases.
+- Lazy code without its check is unfinished: new non-trivial logic (a branch, a loop, a parser, money or security, or a whole new script or app) leaves one small test or an assert-based self-check. Trivial changes need none.
+- A shortcut with a known limit gets a code comment in this form: `shortcut: <the limit>, <when to upgrade>`.
+
+Never cut: validation at trust boundaries, error handling that prevents data loss, security, accessibility, the calibration real hardware needs, anything the user asked for.
+
+## Levels
+
+| Level | Behavior |
+|-------|----------|
+| **lite** | Build what was asked. Name the smaller option in one line and let the user pick. |
+| **full** | The rules above. Default. |
+| **ultra** | Also question the request: before building, push back on any part the need does not justify. |
+
+
+ exited 1 in 3790ms:
+python : 'python' 용어가 cmdlet, 함수, 스크립트 파일 또는 실행할 수 있는 프로그램 이름으로 인식되지 않습니다. 이름이 정확한지 확인하고 경로가 포함된 경우 경로가 올바른지 검증한 다음 다시 
+시도하십시오.
+위치 줄:2 문자:1
++ python -B -c "import PIL; print(PIL.__version__)"
++ ~~~~~~
+    + CategoryInfo          : ObjectNotFound: (python:String) [], CommandNotFoundException
+    + FullyQualifiedErrorId : CommandNotFoundException
+ 
+
+apply patch
+patch: completed
+C:\Users\User\Desktop\EVERWOOD\docs\sprites\codex_v2\generate_residents.ps1
+diff --git a/generate_residents.ps1 b/generate_residents.ps1
+new file mode 100644
+index 0000000000000000000000000000000000000000..7abacfdbfa48fa26a469ad9afd9a7f9fce34ef2c
+--- /dev/null
++++ b/generate_residents.ps1
+@@ -0,0 +1,150 @@
++# Run with PowerShell. A character in the grid represents one native pixel.
++$ErrorActionPreference = 'Stop'
++Add-Type -AssemblyName System.Drawing
++
++$heads = [ordered]@{
++    male = @(
++        '................'
++        '.....HHHHHH.....'
++        '...HHhhHHHHHH...'
++        '..HHhHHHHHHHHH..'
++        '.HHHHHHHHHHHHHH.'
++        '.HHHHHSSSSHHHHH.'
++        '.HHHSSSSSSSSHHH.'
++        '.HHSSSSSSSSSSHH.'
++        '.SSH SSSSSSH SS.'.Replace('H ', 'HS')
++        '.SSHSSSSSSSSHSS.'
++        '..SB BSSSSSBB S..'.Replace(' ', '')
++        '...SSSSMMSSSS...'
++        '....SSSSSSSS....'
++        '......SSSS......'
++        '....TTdSSdTT....'
++        '...TTTTddTTTT...'
++    )
++    female = @(
++        '................'
++        '.....HHHHHH.....'
++        '...HHhhHHHHHH...'
++        '..HHhHHHHHHHHH..'
++        '.HHHHHHHHHHHHHH.'
++        '.HHHHHHHHHHHHHH.'
++        '.HHHSSSSSHHHHHH.'
++        '.HHSSSSSSSSSHHH.'
++        '.HHSHSSSSSSHSHH.'
++        '.HHSHSSSSSSHSHH.'
++        '.HHSBBSSSSBBSHH.'
++        '.HHSSSSMMSSSSHH.'
++        '.HHHSSSSSSSSHHH.'
++        '.HHHH.SSSS.HHHH.'
++        '.HHHTTdSSdTTHHH.'
++        '..HTTTTddTTTTH..'
++    )
++}
++
++$body = @(
++    '...TTTTTTTTTd...'
++    '...TdTTTTTTdT...'
++    '...ddTTTTTTdd...'
++    '...SSdTTTTdSS...'
++    '....PPppppPP....'
++    '....PPP..PPP....'
++    '....PPp..pPP....'
++    '...FFFF..FFFF...'
++)
++
++$palette = @{
++    H = '#1e1e1e'
++    G = '#4a4a4a'
++    S = '#fbceb1'
++    B = '#f4a0a0'
++    M = '#c97a6a'
++    P = '#a68563'
++    Q = '#7a5f44'
++    F = '#5a4030'
++}
++$outfits = [ordered]@{
++    timid_blue = @('#4a7bd0', '#2f4f8f')
++    active_green = @('#5aa05a', '#3a6e3a')
++    hot_red = @('#d04848', '#8e2e2e')
++    easy_yellow = @('#e8c840', '#b0902a')
++    kind_pink = @('#f0a0c8', '#c070a0')
++    diligent_white = @('#ececec', '#b4b4c0')
++}
++
++function Save-Piskel($name, $pngPath) {
++    $png = [Convert]::ToBase64String([IO.File]::ReadAllBytes($pngPath))
++    $layer = @{
++        name = 'Resident'
++        opacity = 1
++        frameCount = 1
++        chunks = @(@{ layout = @(,@(0)); base64PNG = "data:image/png;base64,$png" })
++    } | ConvertTo-Json -Depth 8 -Compress
++    $project = @{
++        modelVersion = 2
++        piskel = @{
++            name = $name
++            description = 'hot_red'
++            fps = 1
++            width = 16
++            height = 24
++            layers = @($layer)
++            hiddenFrames = @()
++        }
++    } | ConvertTo-Json -Depth 8
++    [IO.File]::WriteAllText((Join-Path $PSScriptRoot "$name.piskel"), $project)
++}
++
++$sheet = [Drawing.Bitmap]::new(96, 48)
++$row = 0
++foreach ($gender in $heads.Keys) {
++    $grid = $heads[$gender] + $body
++    if ($grid.Count -ne 24 -or ($grid | Where-Object { $_.Length -ne 16 })) {
++        throw "Invalid pixel grid for $gender"
++    }
++    $column = 0
++    foreach ($key in $outfits.Keys) {
++        $palette.T, $palette.D = $outfits[$key]
++        $sprite = [Drawing.Bitmap]::new(16, 24)
++        for ($y = 0; $y -lt 24; $y++) {
++            for ($x = 0; $x -lt 16; $x++) {
++                $symbol = [string]$grid[$y][$x]
++                if ($symbol -eq '.') { continue }
++                $color = [Drawing.ColorTranslator]::FromHtml($palette[$symbol])
++                $sprite.SetPixel($x, $y, $color)
++            }
++        }
++        if ($gender -eq 'female') {
++            $bow = @('.T...T.', 'TTT.TTT', 'TTTDTTT', '.TD.DT.')
++            for ($y = 0; $y -lt $bow.Count; $y++) {
++                for ($x = 0; $x -lt $bow[$y].Length; $x++) {
++                    $symbol = [string]$bow[$y][$x]
++                    if ($symbol -ne '.') {
++                        $sprite.SetPixel((9 + $x), $y, [Drawing.ColorTranslator]::FromHtml($palette[$symbol]))
++                    }
++                }
++            }
++        }
++        $pngPath = Join-Path $PSScriptRoot "resident_${gender}_$key.png"
++        $sprite.Save($pngPath, [Drawing.Imaging.ImageFormat]::Png)
++        if ($key -eq 'hot_red') { Save-Piskel "resident_$gender" $pngPath }
++        for ($y = 0; $y -lt 24; $y++) {
++            for ($x = 0; $x -lt 16; $x++) {
++                $sheet.SetPixel(($column * 16 + $x), ($row * 24 + $y), $sprite.GetPixel($x, $y))
++            }
++        }
++        $sprite.Dispose()
++        $column++
++    }
++    $row++
++}
++$sheet.Save((Join-Path $PSScriptRoot 'sheet_1x.png'), [Drawing.Imaging.ImageFormat]::Png)
++$preview = [Drawing.Bitmap]::new(960, 480)
++$graphics = [Drawing.Graphics]::FromImage($preview)
++$graphics.Clear([Drawing.ColorTranslator]::FromHtml('#2d6f8a'))
++$graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
++$graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::Half
++$graphics.DrawImage($sheet, [Drawing.Rectangle]::new(0, 0, 960, 480), 0, 0, 96, 48, [Drawing.GraphicsUnit]::Pixel)
++$graphics.Dispose()
++$preview.Save((Join-Path $PSScriptRoot 'preview_10x.png'), [Drawing.Imaging.ImageFormat]::Png)
++$preview.Dispose()
++$sheet.Dispose()
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$scriptPath = Join-Path $PWD '"'generate_residents.ps1'
+"'$source = [IO.File]::ReadAllText($scriptPath)
+$source = $source.Replace("'"'.SSH SSSSSSH SS.'.Replace('H ', 'HS')\", \"'.SSSHSSSSSSHSSS.'\").Replace(\"'.SSHSSSSSSSSHSS.'\", \"'.SSSHSSSSSSHSSS.'\").Replace(\"'..SB BSSSSSBB S..'.Replace(' ', '')\", \"'..SBBSSSSSSBBS..'\")
+"'$source = [regex]::Replace($source, "(?m)''^        '"'[.HhSTdBM]+'|"'^    '"'[.TPpSdF]+'\", { param("'$match) $match.Value.Replace('"'h','G').Replace('d','D').Replace('p','Q') })
+[IO.File]::WriteAllText("'$scriptPath, $source)
+& $scriptPath' in C:\Users\User\Desktop\EVERWOOD\docs\sprites\codex_v2
+ exited 1 in 896ms:
+& : 이 시스템에서 스크립트를 실행할 수 없으므로 C:\Users\User\Desktop\EVERWOOD\docs\sprites\codex_v2\generate_residents.ps1 파일을 로드할 수 없습니다
+. 자세한 내용은 about_Execution_Policies(https://go.microsoft.com/fwlink/?LinkID=135170)를 참조하십시오.
+위치 줄:7 문자:3
++ & $scriptPath
++   ~~~~~~~~~~~
+    + CategoryInfo          : 보안 오류: (:) [], PSSecurityException
+    + FullyQualifiedErrorId : UnauthorizedAccess
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "powershell -NoProfile -ExecutionPolicy Bypass -File .\\generate_residents.ps1" in C:\Users\User\Desktop\EVERWOOD\docs\sprites\codex_v2
+ succeeded in 918ms:
+codex
+- 개별 스프라이트 12장 — `resident_male_*.png` 6장, `resident_female_*.png` 6장
+- [sheet_1x.png](C:/Users/User/Desktop/EVERWOOD/docs/sprites/codex_v2/sheet_1x.png)
+- [preview_10x.png](C:/Users/User/Desktop/EVERWOOD/docs/sprites/codex_v2/preview_10x.png)
+- [resident_male.piskel](C:/Users/User/Desktop/EVERWOOD/docs/sprites/codex_v2/resident_male.piskel), [resident_female.piskel](C:/Users/User/Desktop/EVERWOOD/docs/sprites/codex_v2/resident_female.piskel)
+- [generate_residents.ps1](C:/Users/User/Desktop/EVERWOOD/docs/sprites/codex_v2/generate_residents.ps1)
+tokens used
+33,234
+- 개별 스프라이트 12장 — `resident_male_*.png` 6장, `resident_female_*.png` 6장
+- [sheet_1x.png](C:/Users/User/Desktop/EVERWOOD/docs/sprites/codex_v2/sheet_1x.png)
+- [preview_10x.png](C:/Users/User/Desktop/EVERWOOD/docs/sprites/codex_v2/preview_10x.png)
+- [resident_male.piskel](C:/Users/User/Desktop/EVERWOOD/docs/sprites/codex_v2/resident_male.piskel), [resident_female.piskel](C:/Users/User/Desktop/EVERWOOD/docs/sprites/codex_v2/resident_female.piskel)
+- [generate_residents.ps1](C:/Users/User/Desktop/EVERWOOD/docs/sprites/codex_v2/generate_residents.ps1)

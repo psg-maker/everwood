@@ -1,0 +1,121 @@
+// PoC 2: 트레이 상주 + 유휴 감지 + 오버레이 창 생성/파괴 (HLD 7절: 트레이에선 창을 닫아 WebView2 RAM 반환)
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+};
+
+// 유휴 기준(ms). 트레이 메뉴로 바꾼다.
+// shortcut: 설정 파일에 저장하지 않음(재실행 시 10초로 돌아감), 설정 저장은 MVP에서
+static IDLE_MS: AtomicU64 = AtomicU64::new(10_000);
+
+/// 마지막 키보드·마우스 입력 이후 지난 시간(ms). 시스템 전체 기준이다.
+fn idle_ms() -> u64 {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    unsafe {
+        if GetLastInputInfo(&mut info) == 0 {
+            return 0; // 실패하면 "방금 입력 있음"으로 취급해 창을 띄우지 않는다
+        }
+        // 틱 카운트는 약 49.7일마다 0으로 돌아가므로 wrapping_sub로 뺀다
+        GetTickCount().wrapping_sub(info.dwTime) as u64
+    }
+}
+
+/// 지금 오버레이를 띄워도 되는가. 전체 화면 앱(영상·게임·발표)이나 잠금 상태면 false.
+fn screen_is_free() -> bool {
+    use windows_sys::Win32::UI::Shell::{
+        SHQueryUserNotificationState, QUNS_ACCEPTS_NOTIFICATIONS, QUNS_QUIET_TIME,
+    };
+    let mut state = 0;
+    // 실패하면 띄우지 않는다: 사용자 화면을 가리는 쪽이 더 나쁜 실패이기 때문
+    let ok = unsafe { SHQueryUserNotificationState(&mut state) } == 0;
+    ok && (state == QUNS_ACCEPTS_NOTIFICATIONS || state == QUNS_QUIET_TIME)
+}
+
+fn open_overlay(app: &AppHandle) {
+    if app.get_webview_window("main").is_some() {
+        return;
+    }
+    let result = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("EVERWOOD")
+        .transparent(true)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .maximized(true)
+        .build();
+    if let Err(e) = result {
+        eprintln!("오버레이 창 생성 실패: {e}");
+    }
+}
+
+fn close_overlay(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.destroy(); // 숨기기가 아니라 파괴해야 WebView2 프로세스가 내려간다
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &item("summon", "지금 소환")?,
+                    &item("back", "트레이로 돌아가기")?,
+                    &item("idle10s", "유휴 기준: 10초 (테스트)")?,
+                    &item("idle1m", "유휴 기준: 1분")?,
+                    &item("idle5m", "유휴 기준: 5분")?,
+                    &item("idle10m", "유휴 기준: 10분")?,
+                    &item("quit", "종료")?,
+                ],
+            )?;
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("EVERWOOD")
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    // 메뉴 핸들러 안에서 창을 만들면 Windows에서 멈출 수 있어(wry#583) 스레드로 넘긴다
+                    "summon" => {
+                        let h = app.clone();
+                        std::thread::spawn(move || open_overlay(&h));
+                    }
+                    "back" => close_overlay(app),
+                    "idle10s" => IDLE_MS.store(10_000, Ordering::Relaxed),
+                    "idle1m" => IDLE_MS.store(60_000, Ordering::Relaxed),
+                    "idle5m" => IDLE_MS.store(300_000, Ordering::Relaxed),
+                    "idle10m" => IDLE_MS.store(600_000, Ordering::Relaxed),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+
+            // 1초마다 유휴 시간 확인. 창이 이미 있으면 open_overlay가 아무것도 안 한다.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(1));
+                // 수동 소환은 막지 않는다. 자동 활성화만 전체 화면 앱을 피한다 (PoC 3-③)
+                if idle_ms() >= IDLE_MS.load(Ordering::Relaxed) && screen_is_free() {
+                    open_overlay(&handle);
+                }
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|_, event| {
+        // 창을 닫아도 앱은 트레이에 남는다. "종료" 메뉴(app.exit)만 실제로 끝낸다.
+        if let RunEvent::ExitRequested { code: None, api, .. } = event {
+            api.prevent_exit();
+        }
+    });
+}

@@ -1,0 +1,16 @@
+{
+    "modelVersion":  2,
+    "piskel":  {
+                   "layers":  [
+                                  "{\"chunks\":[{\"base64PNG\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAYCAYAAADzoH0MAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAADaSURBVDhPtZKxDcIwFEQziYUQFYVFjSgpIhdUTBE2YAhmyAqMQYMYho4i6Fv6X9/HOabJSack3/dOSeyuW0IhhIkZc1QSTCllY0GzRGGEXn1fXJHL8sDneTcLJL7FaPe0hMFqgfVa/RRfwIr82rIF73HMxgKdNws89LgO2fgmswVYwuBmgTwjzDK0wO+7wngG/irQEg/PFojYqWMz5EwszGbImfSV99s1ta4jZ9Kfdjkfqf2OVIUQGvOFMFwzciYNnA67H8jPkCuEp682q4qF2YwqblaTd2su+gJtXP/YxGEJywAAAABJRU5ErkJggg==\",\"layout\":[[0]]}],\"name\":\"Resident\",\"opacity\":1,\"frameCount\":1}"
+                              ],
+                   "name":  "resident_female",
+                   "width":  16,
+                   "description":  "hot_red",
+                   "hiddenFrames":  [
+
+                                    ],
+                   "fps":  1,
+                   "height":  24
+               }
+}
