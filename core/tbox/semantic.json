@@ -22,6 +22,7 @@
     "emotionSec": 20,
     "buildingSpacingPx": 96,
     "maxConcurrentSites": 2,
+    "eatMinAppetite": 0.7,
     "residentsPerHearth": 50,
     "branchAngleDeg": { "center": 90, "housing": 180, "livestock": 0 },
     "baseRisePerSec": {
@@ -34,7 +35,7 @@
     },
     "safety": { "collision": 0.5, "lifted": 0.8, "calmPerSec": 0.033333 },
     "moveDrainPer100px": { "appetite": 0.01, "rest": 0.015 },
-    "_note": "결정값: effectsSumMax 1.6·idleScore 0.05·keepBonus 0.1(모두 [제안, U5]로 확정된 식의 값), appetite 10분에 0→1, 이동 drain 예시값, 화남 온도 +0.05. [제안] 이번에 정함: distanceCost 0.3, 나머지 상승 속도(rest 5분·social 4분·home 8분·explore 3분·production 4분), safety 사건량(충돌 0.5·들어올림 0.8)과 진정 30초. [제안, 12-04 3단계] initialNeedMax 0.5·actionDurationSec 8초·reachPx 24, Wander·Explore는 걷기 자체가 행동이라 durationSec 0. [제안, 12-04 5단계] droppedSec 0.6 (dropped 3프레임 재생 시간). [제안, 12-04 6단계] buildingSpacingPx 96, 가지 방향 화덕(center) 아래 · 주거 왼쪽 · 목축 오른쪽. maxConcurrentSites 2는 U8 결정값. [제안, 12-04 충돌] footprintPx 16, stunnedSec 1.5(성격표의 '머리 문지르기 1.5초'), emotionSec 20. [제안 12-04] residentsPerHearth 50: 성인 수가 화덕 수 × 50을 넘으면 화덕 부지를 하나 더 (화덕 접근 병목 대응, 측정 근거는 설계 3.7.0). [결정 12-04 튜닝] actionDurationSec 8→16: Idle 50.7→26.8%, 굶주림 7.6→8.1% (식욕 상승은 그대로라 끼니 수요가 안 변한다). 24초는 굶주림 14.9%라 기각."
+    "_note": "결정값: effectsSumMax 1.6·idleScore 0.05·keepBonus 0.1(모두 [제안, U5]로 확정된 식의 값), appetite 10분에 0→1, 이동 drain 예시값, 화남 온도 +0.05. [제안] 이번에 정함: distanceCost 0.3, 나머지 상승 속도(rest 5분·social 4분·home 8분·explore 3분·production 4분), safety 사건량(충돌 0.5·들어올림 0.8)과 진정 30초. [제안, 12-04 3단계] initialNeedMax 0.5·actionDurationSec 8초·reachPx 24, Wander·Explore는 걷기 자체가 행동이라 durationSec 0. [제안, 12-04 5단계] droppedSec 0.6 (dropped 3프레임 재생 시간). [제안, 12-04 6단계] buildingSpacingPx 96, 가지 방향 화덕(center) 아래 · 주거 왼쪽 · 목축 오른쪽. maxConcurrentSites 2는 U8 결정값. [제안, 12-04 충돌] footprintPx 16, stunnedSec 1.5(성격표의 '머리 문지르기 1.5초'), emotionSec 20. [결정 12-04] eatMinAppetite 0.7: 덜 배고플 때 먹는 낭비(먹은 끼니가 식욕 상승량보다 20~150% 많음)로 배고픈 주민이 빈 화덕을 만났다. 1× 굶주림 12.8·7.2·11.2% → 약 1%, 4× 0%. [제안 12-04] residentsPerHearth 50: 성인 수가 화덕 수 × 50을 넘으면 화덕 부지를 하나 더 (화덕 접근 병목 대응, 측정 근거는 설계 3.7.0). [결정 12-04 튜닝] actionDurationSec 8→16: Idle 50.7→26.8%, 굶주림 7.6→8.1% (식욕 상승은 그대로라 끼니 수요가 안 변한다). 24초는 굶주림 14.9%라 기각."
   },
 
   "personalities": [

@@ -31,7 +31,7 @@ for (const [path, url] of Object.entries(urls)) {
   img.src = url;
   images.set(path.slice(path.lastIndexOf("/resident_") + 10, -4), img); // "male_timid_blue_walk"
 }
-const personalities = presentation.personalities as Record<string, { sprite: string; shirt: string[] }>;
+const personalities = presentation.personalities as Record<string, { sprite: string; shirt: string[]; collisionAnim: string }>;
 // 아이콘 heart_big·heart_small·heart_broken·anger (ANIMATION_SPEC). 위치와 떠오르기는 코드가 정한다
 const icons = new Map<string, HTMLImageElement>();
 for (const [path, url] of Object.entries(import.meta.glob<string>("./assets/icons/*.png", { eager: true, import: "default" }))) {
@@ -65,6 +65,13 @@ function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; fra
     const p = 1 - (r.droppedUntil - t) / tbox.tuning.droppedSec;
     return { img: strip(r, "dropped"), frame: p < 0.5 ? 0 : p < 0.75 ? 1 : 2, lift: 0 };
   }
+  if (t < r.stunnedUntil) {
+    // 충돌 반응 (R8, presentation collisionAnim): 멈춘 시간 동안 한 번 재생하고 마지막 프레임에 머문다
+    const img = strip(r, personalities[r.personality]!.collisionAnim), n = Math.max(1, img.width / 16);
+    const p = 1 - (r.stunnedUntil - t) / tbox.tuning.stunnedSec;
+    return { img, frame: Math.min(n - 1, Math.floor(p * n)), lift: 0 };
+  }
+  if (r.task?.action === "Childcare" && r.task.phase === "perform") return loop("childcare", 4, 4);
   if (r.task?.action === "Socialize" && r.task.phase === "perform") return loop("talk", 4, 4);
   if (r.task?.action === "Build" && r.task.phase === "perform") return loop("build", 6, 4);
   const carrying = r.task?.action === "Slaughter" && r.task.stage === 2;
@@ -80,20 +87,25 @@ function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; fra
   if (phase % 4 < 0.15) return { img: strip(r, "idle"), frame: 1, lift: 0 };
   const h = hash(r.id, Math.floor(t / 3) + 2);
   return { img: strip(r, "idle"), frame: h < 0.125 ? 2 : h < 0.25 ? 3 : 0, lift: 0 };
-  // shortcut: childcare·충돌 반응(rub_head 등) 그림은 docs/sprites/codex_v2에 있으나 아직 assets로 옮겨 연결하지 않았다. 지금은 idle로 보인다
 }
 
 // 건물 안에서 하는 행동(쉬기 등)을 하는 동안은 건물 안에 들어간 것으로 보고 그리지 않는다
 // 건축 중인 주민은 부지 둘레에 흩어 세운다 (Core 위치는 부지 중심 한 점이라 겹치기 때문. 표시만 옮긴다)
-const inside = (r: Readonly<Resident>) => r.task?.building !== undefined && r.task.phase === "perform" && r.task.action !== "Build" && !r.held;
+// 아기 돌보기는 집 앞에서 아기를 안은 모습으로 보이고, 그동안 그 집 아기는 따로 그리지 않는다 (같은 아기가 둘로 보이지 않게)
+const performing = (r: Readonly<Resident>, action: string) => r.task?.action === action && r.task.phase === "perform" && !r.held;
+const inside = (r: Readonly<Resident>) => r.task?.building !== undefined && r.task.phase === "perform" && r.task.action !== "Build" && r.task.action !== "Childcare" && !r.held;
 function posOf(r: Readonly<Resident>): { x: number; y: number } {
-  if (r.task?.action !== "Build" || r.task.phase !== "perform" || r.held) return r;
+  if (performing(r, "Childcare")) return { x: r.x + (hash(r.id, 7) < 0.5 ? -10 : 10), y: r.y + 14 }; // 집 문 앞, 양옆
+  if (!performing(r, "Build")) return r;
   const a = hash(r.id, 7) * Math.PI * 2;
   return { x: r.x + Math.cos(a) * 18, y: r.y + 6 + Math.sin(a) * 8 };
 }
 // 그리는 순서 = 발 y 오름차순 (3.8절: 아래쪽이 앞)
-const drawOrder = () =>
-  [...sim.snapshot().residents.values()].filter((r) => !inside(r)).map((r) => ({ r, ...posOf(r) })).sort((a, b) => a.y - b.y);
+const drawOrder = () => {
+  const rs = [...sim.snapshot().residents.values()];
+  const carried = new Set(rs.filter((r) => performing(r, "Childcare")).map((r) => r.task!.building));
+  return rs.filter((r) => !inside(r) && !(r.stage === "Baby" && r.home !== undefined && carried.has(r.home))).map((r) => ({ r, ...posOf(r) })).sort((a, b) => a.y - b.y);
+};
 
 // 커서 아래 주민. 나중에 그린(앞에 있는) 것부터 찾는다. 판정 기준은 그려진 스프라이트 사각형 (HLD 3절)
 function pick(x: number, y: number): Readonly<Resident> | undefined {

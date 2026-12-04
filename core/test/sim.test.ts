@@ -393,3 +393,15 @@ test("고기 배달: 재고가 가장 적은 화덕, 같으면 가까운 화덕�
   w.buildings.get(42)!.stock = 10;
   assert.equal(deliveryHearth(w, 1100, 540)!.id, 41);
 });
+
+test("먹기 기준: 식욕이 eatMinAppetite 미만이면 재고가 있어도 Eat 후보가 없다", () => {
+  const A = NEED_DIMS.indexOf("appetite");
+  const r = resident({ id: 1 });
+  const w = world([r]);
+  w.buildings.set(40, { id: 40, fn: "Hearth", x: 960, y: 636, complete: true, progress: 30, stock: 10 });
+  const eat = () => candidates(w, tbox, r, seededRng(1), crowdGrid(w, tbox.tuning.crowdCellPx)).some((c) => c.action === "Eat");
+  r.needs[A] = tbox.tuning.eatMinAppetite - 0.01;
+  assert.equal(eat(), false);
+  r.needs[A] = tbox.tuning.eatMinAppetite;
+  assert.equal(eat(), true);
+});

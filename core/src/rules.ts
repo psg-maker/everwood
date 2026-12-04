@@ -19,12 +19,15 @@ const livesWithPartner = (w: World, r: Resident, b: number) => r.home === b && r
 const hasBabyAt = (w: World, b: number) => [...w.residents.values()].some((o) => o.stage === "Baby" && o.home === b);
 
 // 건물 행동마다 추가 조건
-const buildingActionAllowed: Record<string, (w: World, r: Resident, bId: number) => boolean> = {
+const APPETITE = NEED_DIMS.indexOf("appetite");
+const buildingActionAllowed: Record<string, (w: World, r: Resident, bId: number, tbox: TBox) => boolean> = {
   Rest: (w, r, b) => homeOk(w, r, b),
   SeekShelter: (w, r, b) => homeOk(w, r, b),
   // 재고 0이면 제외 → 도축·몰기 점수가 상대적으로 오른다 (3.7 가축). 이미 먹으러 가는 주민 몫은 예약된 것으로 뺀다:
   // 안 빼면 고기 10인분이 들어올 때 배고픈 주민 전원이 하던 일을 멈추고 몰려가 대부분 헛걸음한다 (떨림의 주원인이었다)
-  Eat: (w, r, b) => {
+  // 식욕이 기준 이상일 때만 (12-04 결정): 덜 배고파도 1인분을 통째로 먹어 재고가 비고 배고픈 주민이 굶었다
+  Eat: (w, r, b, tbox) => {
+    if (r.needs[APPETITE]! < tbox.tuning.eatMinAppetite) return false;
     let reserved = 0;
     for (const o of w.residents.values()) if (o.id !== r.id && o.task?.action === "Eat" && o.task.building === b) reserved++;
     return (w.buildings.get(b)!.stock ?? 0) - reserved >= 1;
@@ -122,7 +125,7 @@ export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: M
       if (act === "Herd" || act === "Slaughter") {
         const t = act === "Herd" ? herdTarget(w, tbox, r, b) : slaughterTarget(w);
         if (t) out.push({ action: act, x: t.x, y: t.y, effects: eff, building: b.id, animal: t.animal });
-      } else if (buildingActionAllowed[act]?.(w, r, b.id)) {
+      } else if (buildingActionAllowed[act]?.(w, r, b.id, tbox)) {
         const bonus = act === "GoHomeTogether" && w.time < r.invitedUntil ? tbox.relationship.inviteBonus : undefined;
         out.push({ action: act, x: b.x, y: b.y, effects: eff, building: b.id, bonus });
       }

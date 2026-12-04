@@ -25,6 +25,7 @@ export interface Tuning {
   emotionSec: number; // 충돌 뒤 화남·아픔 지속 기본값. 화남은 성격 angerDuration을 곱한다
   buildingSpacingPx: number; // 부모 건물에서 새 부지까지 거리. 건물끼리 최소 간격은 이 값의 절반 (점유 영역 대신)
   maxConcurrentSites: number; // 동시에 짓는 부지 수 상한 (U8)
+  eatMinAppetite: number; // 식욕이 이 값 이상일 때만 Eat을 할 수 있다 (덜 배고플 때 1인분을 통째로 먹는 낭비 방지)
   residentsPerHearth: number; // 성인 수가 화덕 수 × 이 값을 넘으면 화덕을 더 짓는다 (화덕 접근 병목)
   branchAngleDeg: Record<string, number>; // 마인드맵 가지 방향. 0 = 오른쪽, 90 = 아래 (화면 좌표)
   baseRisePerSec: NeedMap;
@@ -177,7 +178,7 @@ export function loadTBox(raw: unknown): TBox {
   const needs = list(root.needs, "needs");
   if (needs.join() !== NEED_DIMS.join()) err("needs", `코드의 차원 [${NEED_DIMS.join(", ")}]과 다름`);
 
-  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "footprintPx", "stunnedSec", "emotionSec", "buildingSpacingPx", "maxConcurrentSites", "residentsPerHearth", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
+  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "footprintPx", "stunnedSec", "emotionSec", "buildingSpacingPx", "maxConcurrentSites", "eatMinAppetite", "residentsPerHearth", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
   const s = obj(t.safety, "tuning.safety", ["collision", "lifted", "calmPerSec"]);
   const tuning: Tuning = {
     effectsSumMax: num(t.effectsSumMax, "tuning.effectsSumMax", 0.0001),
@@ -199,6 +200,7 @@ export function loadTBox(raw: unknown): TBox {
     emotionSec: num(t.emotionSec, "tuning.emotionSec"),
     buildingSpacingPx: num(t.buildingSpacingPx, "tuning.buildingSpacingPx", 1),
     maxConcurrentSites: num(t.maxConcurrentSites, "tuning.maxConcurrentSites", 1),
+    eatMinAppetite: num(t.eatMinAppetite, "tuning.eatMinAppetite", 0, 1),
     residentsPerHearth: num(t.residentsPerHearth, "tuning.residentsPerHearth", 1),
     branchAngleDeg: Object.fromEntries(Object.entries(isObj(t.branchAngleDeg) ? t.branchAngleDeg : (err("tuning.branchAngleDeg", "객체가 아님"), {})).filter(([k]) => !k.startsWith("_")).map(([k, v]) => [k, num(v, `tuning.branchAngleDeg.${k}`, -360, 360)])),
     baseRisePerSec: needMap(t.baseRisePerSec, "tuning.baseRisePerSec"),
