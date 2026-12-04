@@ -26,6 +26,7 @@ export interface Tuning {
   buildingSpacingPx: number; // 부모 건물에서 새 부지까지 거리. 건물끼리 최소 간격은 이 값의 절반 (점유 영역 대신)
   maxConcurrentSites: number; // 동시에 짓는 부지 수 상한 (U8)
   eatMinAppetite: number; // 식욕이 이 값 이상일 때만 Eat을 할 수 있다 (덜 배고플 때 1인분을 통째로 먹는 낭비 방지)
+  housingSpacingPx: number; // 집끼리 간격 (다닥다닥 배치, 다른 건물과는 buildingSpacingPx 기준)
   residentsPerHearth: number; // 성인 수가 화덕 수 × 이 값을 넘으면 화덕을 더 짓는다 (화덕 접근 병목)
   branchAngleDeg: Record<string, number>; // 마인드맵 가지 방향. 0 = 오른쪽, 90 = 아래 (화면 좌표)
   baseRisePerSec: NeedMap;
@@ -62,6 +63,7 @@ export interface LivestockRules {
   breedIntervalSec: number;
   breedChance: number;
   breedCooldownSec: number;
+  pairsKeptPerPen: number; // C9: 우리마다 암수 각각 이만큼은 도축하지 않고 남긴다 = 번식 쌍 수
   spawnIntervalSec: number;
   maxTotal: number;
   firstPenPopulation: number;
@@ -178,7 +180,7 @@ export function loadTBox(raw: unknown): TBox {
   const needs = list(root.needs, "needs");
   if (needs.join() !== NEED_DIMS.join()) err("needs", `코드의 차원 [${NEED_DIMS.join(", ")}]과 다름`);
 
-  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "footprintPx", "stunnedSec", "emotionSec", "buildingSpacingPx", "maxConcurrentSites", "eatMinAppetite", "residentsPerHearth", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
+  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "footprintPx", "stunnedSec", "emotionSec", "buildingSpacingPx", "housingSpacingPx", "maxConcurrentSites", "eatMinAppetite", "residentsPerHearth", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
   const s = obj(t.safety, "tuning.safety", ["collision", "lifted", "calmPerSec"]);
   const tuning: Tuning = {
     effectsSumMax: num(t.effectsSumMax, "tuning.effectsSumMax", 0.0001),
@@ -201,6 +203,7 @@ export function loadTBox(raw: unknown): TBox {
     buildingSpacingPx: num(t.buildingSpacingPx, "tuning.buildingSpacingPx", 1),
     maxConcurrentSites: num(t.maxConcurrentSites, "tuning.maxConcurrentSites", 1),
     eatMinAppetite: num(t.eatMinAppetite, "tuning.eatMinAppetite", 0, 1),
+    housingSpacingPx: num(t.housingSpacingPx, "tuning.housingSpacingPx", 1),
     residentsPerHearth: num(t.residentsPerHearth, "tuning.residentsPerHearth", 1),
     branchAngleDeg: Object.fromEntries(Object.entries(isObj(t.branchAngleDeg) ? t.branchAngleDeg : (err("tuning.branchAngleDeg", "객체가 아님"), {})).filter(([k]) => !k.startsWith("_")).map(([k, v]) => [k, num(v, `tuning.branchAngleDeg.${k}`, -360, 360)])),
     baseRisePerSec: needMap(t.baseRisePerSec, "tuning.baseRisePerSec"),
@@ -302,13 +305,14 @@ export function loadTBox(raw: unknown): TBox {
   const buildEffects = needMap(root.buildEffects, "buildEffects");
   for (const b of buildings.values()) capCheck(sumMaps(buildEffects, b.buildBonusForOwner ?? {}), `Build(${b.id}, 자기 건물)`);
 
-  const l = obj(root.livestock, "livestock", ["species", "meatYield", "breedIntervalSec", "breedChance", "breedCooldownSec", "spawnIntervalSec", "maxTotal", "firstPenPopulation", "speedPxPerSec", "stateMinSec", "stateMaxSec", "wanderPx", "penRoamPx"]);
+  const l = obj(root.livestock, "livestock", ["species", "meatYield", "breedIntervalSec", "breedChance", "breedCooldownSec", "pairsKeptPerPen", "spawnIntervalSec", "maxTotal", "firstPenPopulation", "speedPxPerSec", "stateMinSec", "stateMaxSec", "wanderPx", "penRoamPx"]);
   const livestock: LivestockRules = {
     species: list(l.species, "livestock.species").map(String),
     meatYield: num(l.meatYield, "livestock.meatYield", 1),
     breedIntervalSec: num(l.breedIntervalSec, "livestock.breedIntervalSec", 0.0001),
     breedChance: num(l.breedChance, "livestock.breedChance", 0, 1),
     breedCooldownSec: num(l.breedCooldownSec, "livestock.breedCooldownSec"),
+    pairsKeptPerPen: num(l.pairsKeptPerPen, "livestock.pairsKeptPerPen", 1),
     spawnIntervalSec: num(l.spawnIntervalSec, "livestock.spawnIntervalSec", 0.0001),
     maxTotal: num(l.maxTotal, "livestock.maxTotal", 1),
     firstPenPopulation: num(l.firstPenPopulation, "livestock.firstPenPopulation", 1),

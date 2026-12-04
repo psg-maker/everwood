@@ -173,7 +173,7 @@ export function createSim(opts: SimOptions) {
     }
     if (task.action === "Slaughter" && task.stage === 0) {
       const butchery = w.buildings.get(task.building!);
-      if (!a || a.pen === undefined || a.ledBy !== undefined || !butchery || !canSlaughter(w, a)) { r.task = null; return false; } // C9 다시 확인
+      if (!a || a.pen === undefined || a.ledBy !== undefined || !butchery || !canSlaughter(w, tbox, a)) { r.task = null; return false; } // C9 다시 확인
       a.ledBy = r.id; a.pen = undefined; task.stage = 1; task.x = butchery.x; task.y = butchery.y;
       return false;
     }

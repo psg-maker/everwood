@@ -15,16 +15,17 @@ export function penAccepts(w: World, tbox: TBox, pen: Building, species: string)
   return kinds.length < tbox.buildings.get("Enclosure")!.capacity && kinds.every((s) => s === species);
 }
 
-// C9 (12-04 변경): 암수 쌍이 있는 종에서만 도축하고, 빼도 암수가 1마리 이상씩 남아야 한다.
-// 이전의 '쌍이 없는 종은 허용(암3·수0)' 예외는 없앴다: 짝이 오기 전에 잡혀 번식이 한 번도 일어나지 않았다 (Headless)
-// 다른 주민이 이미 도축하러 데려가는 가축은 없는 것으로 센다: 두 주민이 동시에 각자 판정하면 둘 다 통과해 쌍이 사라진다 (Runner가 잡은 경쟁 조건)
-export function canSlaughter(w: World, a: Animal): boolean {
+// C9 (12-04 2차 변경, 우리 단위): 도축해도 그 우리에 같은 성별이 pairsKeptPerPen마리 이상 남아야 한다 → 우리마다 번식 쌍을 그만큼 남긴다.
+// 이전 규칙(종 전체에서 암수 1마리씩)은 우리마다 쌍 하나만 남아 번식 속도가 우리 수에 묶였다 (성인 약 140명이 식량 상한, 설계 3.7.0)
+// 반대 성별이 없어도 남는 수만큼은 잡을 수 있다: 한 성별로 꽉 찬 우리가 영원히 막히지 않게. 남긴 개체가 짝이 오면 번식한다
+// 다른 주민이 이미 도축하러 데려가는 가축은 없는 것으로 센다: 두 주민이 동시에 각자 판정하면 둘 다 통과한다 (Runner가 잡은 경쟁 조건)
+export function canSlaughter(w: World, tbox: TBox, a: Animal): boolean {
+  if (a.pen === undefined) return false;
   const doomed = new Set<number>();
   for (const r of w.residents.values()) if (r.task?.action === "Slaughter" && r.task.animal !== undefined && r.task.animal !== a.id) doomed.add(r.task.animal);
-  let m = 0, f = 0;
-  for (const o of w.animals.values()) if (o.species === a.species && !doomed.has(o.id)) o.sex === "M" ? m++ : f++;
-  if (m === 0 || f === 0) return false;
-  return a.sex === "M" ? m - 1 >= 1 : f - 1 >= 1;
+  let same = 0;
+  for (const o of w.animals.values()) if (o.pen === a.pen && o.sex === a.sex && !doomed.has(o.id)) same++;
+  return same - 1 >= tbox.livestock.pairsKeptPerPen;
 }
 
 const rand = (rng: Rng, lo: number, hi: number) => lo + rng() * (hi - lo);
@@ -88,7 +89,7 @@ export function spawnAnimal(w: World, tbox: TBox, rng: Rng, time: number): Anima
   return p ? newAnimal(w, tbox, rng, time, p.x, p.y) : null;
 }
 
-// R14: 우리마다 같은 종 암수 ≥ 1 ∧ 자리 있음 ∧ 쿨다운 지남 → 확률로 새끼 (우리 밖은 번식 안 함)
+// R14: 우리마다 같은 종 암수 쌍마다 ∧ 자리 있음 ∧ 쿨다운 지남 → 확률로 새끼 (우리 밖은 번식 안 함)
 export function breedPens(w: World, tbox: TBox, rng: Rng, time: number): Animal[] {
   const L = tbox.livestock, born: Animal[] = [];
   for (const pen of w.buildings.values()) {
@@ -96,10 +97,15 @@ export function breedPens(w: World, tbox: TBox, rng: Rng, time: number): Animal[
     const inside = penAnimals(w, pen.id);
     if (!inside.some((a) => a.sex === "M") || !inside.some((a) => a.sex === "F")) continue;
     // 자리 판정은 몰고 들어오는 중인 가축까지 센다 (penAccepts). 안 세면 4× 배속에서 11마리가 됐다 (Runner C10)
-    if (!penAccepts(w, tbox, pen, inside[0]!.species)) continue;
-    if (rng() >= L.breedChance) continue;
-    born.push(newAnimal(w, tbox, rng, time, pen.x, pen.y, pen.id, inside[0]!.species));
-    pen.breedReadyAt = time + L.breedCooldownSec;
+    // 12-04: 암수 쌍마다 따로 판정한다 (쌍 수 = 적은 성별 수). 쿨다운은 한 마리라도 태어나면 우리 전체에
+    const pairs = Math.min(inside.filter((a) => a.sex === "M").length, inside.filter((a) => a.sex === "F").length);
+    let any = false;
+    for (let i = 0; i < pairs && penAccepts(w, tbox, pen, inside[0]!.species); i++) {
+      if (rng() >= L.breedChance) continue;
+      born.push(newAnimal(w, tbox, rng, time, pen.x, pen.y, pen.id, inside[0]!.species));
+      any = true;
+    }
+    if (any) pen.breedReadyAt = time + L.breedCooldownSec;
   }
   return born;
 }

@@ -182,16 +182,19 @@ function animal(w: World, id: number, species: string, sex: "M" | "F", pen?: num
   return w.animals.get(id)!;
 }
 
-test("C9: 쌍이 있는 종에서만, 마지막 번식 쌍은 남기고 도축한다", () => {
+test("C9 (우리 단위): 우리마다 같은 성별을 pairsKeptPerPen(2)마리씩 남기고 도축한다", () => {
   const w = world([]);
-  const m = animal(w, 1, "Cow", "M"), f1 = animal(w, 2, "Cow", "F");
-  animal(w, 3, "Cow", "F");
-  assert.deepEqual([canSlaughter(w, m), canSlaughter(w, f1)], [false, true]); // 수1·암2 → 암컷만
-  w.animals.delete(3);
-  assert.deepEqual([canSlaughter(w, m), canSlaughter(w, f1)], [false, false]); // 수1·암1 → 둘 다 불가
+  const m1 = animal(w, 1, "Cow", "M", 50); animal(w, 2, "Cow", "M", 50);
+  const f1 = animal(w, 3, "Cow", "F", 50); animal(w, 4, "Cow", "F", 50); animal(w, 5, "Cow", "F", 50);
+  assert.deepEqual([canSlaughter(w, tbox, m1), canSlaughter(w, tbox, f1)], [false, true]); // 수2·암3 → 암컷만
+  w.animals.delete(5);
+  assert.deepEqual([canSlaughter(w, tbox, m1), canSlaughter(w, tbox, f1)], [false, false]); // 수2·암2 → 둘 다 불가 (쌍 2개 유지)
+  animal(w, 6, "Cow", "F", 51); animal(w, 7, "Cow", "F", 51);
+  assert.equal(canSlaughter(w, tbox, f1), false); // 다른 우리의 암컷은 이 우리 몫으로 세지 않는다
   const v = world([]);
-  const g = animal(v, 1, "Pig", "F"); animal(v, 2, "Pig", "F"); animal(v, 3, "Pig", "F");
-  assert.equal(canSlaughter(v, g), false); // 암3·수0 → 12-04 변경: 쌍이 없는 종은 도축하지 않는다 (번식을 기다린다)
+  const g = animal(v, 1, "Pig", "F", 50); animal(v, 2, "Pig", "F", 50); animal(v, 3, "Pig", "F", 50);
+  assert.equal(canSlaughter(v, tbox, g), true); // 암3·수0 → 남는 1마리는 잡는다 (한 성별로 찬 우리가 막히지 않게). 2마리는 짝을 기다린다
+  assert.equal(canSlaughter(v, tbox, animal(v, 4, "Pig", "F")), false); // 우리 밖 가축은 도축 대상이 아니다
 });
 
 test("C10: 우리는 한 종만, 수용량(10)까지만 받는다", () => {
@@ -244,12 +247,38 @@ test("식량 순환: 주민이 늘어 우리를 짓고, 가축을 몰고 도축�
 test("C9 경쟁 조건: 다른 주민이 이미 도축하러 데려가는 가축은 남은 수에서 뺀다", () => {
   const w = world([]);
   const m1 = animal(w, 1, "Cow", "M", 50), m2 = animal(w, 2, "Cow", "M", 50);
-  animal(w, 3, "Cow", "F", 50);
-  assert.equal(canSlaughter(w, m2), true);
+  animal(w, 3, "Cow", "M", 50); animal(w, 4, "Cow", "F", 50);
+  assert.equal(canSlaughter(w, tbox, m2), true);
   const r = resident({ id: 9 });
   r.task = { action: "Slaughter", x: 0, y: 0, building: 60, animal: m1.id, stage: 0, effects: {}, phase: "walk", performLeft: 0 };
   w.residents.set(9, r);
-  assert.equal(canSlaughter(w, m2), false); // m1이 곧 사라지므로 m2가 마지막 수컷
+  assert.equal(canSlaughter(w, tbox, m2), false); // m1이 곧 사라지므로 m2를 잡으면 수컷이 1마리만 남는다
+});
+
+test("R14 (12-04): 우리 안 암수 쌍마다 따로 번식 판정한다", () => {
+  const w = world([]);
+  w.buildings.set(50, { id: 50, fn: "Enclosure", x: 0, y: 0, complete: true, progress: 90 });
+  animal(w, 1, "Pig", "M", 50); animal(w, 2, "Pig", "M", 50); animal(w, 3, "Pig", "F", 50); animal(w, 4, "Pig", "F", 50); animal(w, 5, "Pig", "F", 50);
+  assert.equal(breedPens(w, tbox, () => 0, 100).length, 2); // 쌍 2개 → 2마리
+  for (let i = 6; i <= 8; i++) animal(w, i, "Pig", "M", 50); // 5 + 새끼 2 + 3 = 10마리, 꽉 참
+  assert.equal(breedPens(w, tbox, () => 0, 1000).length, 0);
+});
+
+test("배치 (12-04): 집은 관청 곁 주거 쪽부터, 그다음 집끼리 housingSpacingPx 간격으로 붙는다", () => {
+  const w = world([]);
+  const placed: { x: number; y: number }[] = [];
+  for (let i = 0; i < 12; i++) {
+    const p = placeSite(w, tbox, "Dwelling")!;
+    assert.ok(p, `${i}번째 집 자리가 없음`);
+    w.buildings.set(200 + i, { id: 200 + i, fn: "Dwelling", x: p.x, y: p.y, complete: true, progress: 60, parent: p.parent });
+    placed.push(p);
+  }
+  const s = tbox.tuning.housingSpacingPx, gap = tbox.tuning.buildingSpacingPx;
+  assert.equal(Math.round(Math.hypot(placed[0]!.x - 960, placed[0]!.y - 540)), gap / 2); // 첫 집은 관청 바로 옆
+  assert.ok(placed.every((p) => p.x < 960), "관청의 화덕·목축 쪽(오른쪽·아래 축)으로 넘어가지 않는다");
+  for (const a of placed) for (const b of placed) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= s - 0.5);
+  // 12채가 반경 4칸 안에 모인다 (이전 사슬 배치는 9채에서 멈췄다)
+  assert.ok(placed.every((p) => Math.hypot(p.x - 960, p.y - 540) <= gap / 2 + 4 * s));
 });
 
 test("우리 추가: 받아 줄 우리가 없는 방목 가축이 있으면 우리 부지를 하나 더 만든다", () => {

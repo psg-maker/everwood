@@ -56,12 +56,12 @@ function herdTarget(w: World, tbox: TBox, r: Resident, pen: Building): { x: numb
   return best;
 }
 
-// Slaughter: 화덕이 있고, C9를 지키며 잡을 수 있는 우리 안 가축이 있을 때. 먼저 그 우리로 간다
-function slaughterTarget(w: World): { x: number; y: number; animal: number } | null {
+// Slaughter: 화덕이 있고, C9(우리마다 번식 쌍 남기기)를 지키며 잡을 수 있는 우리 안 가축이 있을 때. 먼저 그 우리로 간다
+function slaughterTarget(w: World, tbox: TBox): { x: number; y: number; animal: number } | null {
   if (![...w.buildings.values()].some((b) => b.fn === "Hearth" && b.complete)) return null;
   const taken = claimed(w);
   for (const a of w.animals.values()) {
-    if (a.pen === undefined || a.ledBy !== undefined || taken.has(a.id) || !canSlaughter(w, a)) continue;
+    if (a.pen === undefined || a.ledBy !== undefined || taken.has(a.id) || !canSlaughter(w, tbox, a)) continue;
     const pen = w.buildings.get(a.pen)!;
     return { x: pen.x, y: pen.y, animal: a.id };
   }
@@ -123,7 +123,7 @@ export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: M
     }
     for (const [act, eff] of Object.entries(fn.affords)) {
       if (act === "Herd" || act === "Slaughter") {
-        const t = act === "Herd" ? herdTarget(w, tbox, r, b) : slaughterTarget(w);
+        const t = act === "Herd" ? herdTarget(w, tbox, r, b) : slaughterTarget(w, tbox);
         if (t) out.push({ action: act, x: t.x, y: t.y, effects: eff, building: b.id, animal: t.animal });
       } else if (buildingActionAllowed[act]?.(w, r, b.id, tbox)) {
         const bonus = act === "GoHomeTogether" && w.time < r.invitedUntil ? tbox.relationship.inviteBonus : undefined;

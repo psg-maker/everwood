@@ -149,10 +149,27 @@ export function placeSite(w: World, tbox: TBox, fn: string): { x: number; y: num
   const ok = (x: number, y: number) =>
     x >= gap / 2 && x <= w.screen.w - gap / 2 && y >= gap / 2 && y <= w.screen.h - gap / 2 &&
     inTerritory(w, tbox, x, y) && all.every((b) => dist(x, y, b.x, b.y) >= gap / 2); // 최소 간격은 가지 길이의 절반: 같으면 ±30° 갈래(현 길이 약 0.52배)가 늘 막힌다
+  // 집은 관청(움막) 곁에 다닥다닥 (12-04 결정): 먼저 관청 바로 옆(주거 쪽 반원, 간격 gap/2)부터, 그다음 기존 집들 둘레를 housingSpacingPx 간격으로 채운다.
+  // 관청과 오래된 집부터 둘레를 채워 한 덩어리로 모인다. 집끼리만 좁은 간격을 쓰고 다른 건물과는 기존 간격(gap/2)을 지킨다
+  if (branch === "housing") {
+    const s = tbox.tuning.housingSpacingPx;
+    const okPacked = (x: number, y: number) =>
+      x >= s / 2 && x <= w.screen.w - s / 2 && y >= s / 2 && y <= w.screen.h - s / 2 && inTerritory(w, tbox, x, y) &&
+      all.every((b) => dist(x, y, b.x, b.y) >= (tbox.buildings.get(b.fn)!.branch === "housing" ? s - 0.5 : gap / 2 - 0.5)); // 0.5: 부동소수 오차
+    for (const p of [root, ...sameBranch]) {
+      const [d, offs] = p === root ? [gap / 2, [0, 60, -60]] : [s, [0, 60, -60, 120, -120, 180]]; // 관청에서는 주거 쪽으로만: 화덕·목축 가지 자리를 막지 않게
+      for (const off of offs) {
+        const a = ((branchAngleDeg[branch]! + off) * Math.PI) / 180;
+        const x = p.x + d * Math.cos(a), y = p.y + d * Math.sin(a);
+        if (okPacked(x, y)) return { x, y, parent: p.id };
+      }
+    }
+    return null;
+  }
   for (const off of [0, 30, -30]) {
     const a = ((branchAngleDeg[branch]! + off) * Math.PI) / 180;
     const x = parent.x + gap * Math.cos(a), y = parent.y + gap * Math.sin(a);
     if (ok(x, y)) return { x, y, parent: parent.id };
   }
-  return null; // shortcut: 가지 끝이 막히면 더 뻗지 않는다. 화면이 꽉 차는 문제가 실제로 보이면 다른 가지점을 찾게 한다
+  return null; // shortcut: 집 외 가지는 끝이 막히면 더 뻗지 않는다 (화덕 3자리). 화덕이 더 필요해지면 같은 방식으로 넓힌다
 }
