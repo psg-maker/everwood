@@ -121,5 +121,14 @@
     "rebondCooldownSec": 300,
     "_note": "12-04 결정 (B1). 상승량은 대화 1회 기준이며 궁합을 곱한다. 대화 상대 가중치 = 1 + 친밀도 × partnerWeightPerAffinity. 다툼: 다혈질이 화남 상태로 대화하면 상승 대신 감소. 기준 0.8·0.3과 성립 확률 10%는 3.7절 값"
   },
+  "lifeTime": {
+    "scaleOptions": [1, 2, 4],
+    "adultLifespanSec": 3600,
+    "lifespanJitter": 0.2,
+    "_note": "12-04 결정. 세월 배속은 성장·수명·자동 생성(주민·가축)·번식·출생 타이머에만 곱한다. 걷기·애니메이션·욕구·친밀도·건축은 항상 1×. 굶주림 사망 없음"
+  },
+
+  "birth": { "checkSec": 10, "chancePerAffinity": 0.15, "cooldownSec": 180, "_note": "3.7절 값" },
+
   "population": { "babyToAdultSec": 300, "max": 300, "initial": 6, "spawnIntervalSec": 30, "minSexRatio": 0.2, "maxDwellings": 100 }
 }

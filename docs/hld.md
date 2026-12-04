@@ -132,7 +132,7 @@ command(cmd: Command)               // 입력
 | 종류 | 내용 |
 |---|---|
 | `Snapshot` | 주민(id, 위치, 성별, 성격, `appearanceId`, 현재 행동, 감정, 강제 상태, 연인·부모·자녀 id), 가축, 건물(기능 id, 외형 id, 진행률), 흙길, 이번 틱까지 쌓인 이벤트 |
-| `Command` | `pick` / `moveTo` / `drop` (주민·건물 공통), `summon`, `breakup(id)`, `exit` |
+| `Command` | `pick` / `moveTo` / `drop` (주민·건물 공통), `summon`, `breakup(id)`, `setLifeScale(1\|2\|4)`, `exit` |
 | 일회성 이벤트 | `RomanceStarted`, `Born`, `ResidentSpawned`(FR-20), `Collided`, `BuildingCompleted`, `Slaughtered` |
 
 - **일회성 이벤트는 한 번 읽으면 비운다.** 하트 연출(FR-14)이 정확히 한 번 재생된다.

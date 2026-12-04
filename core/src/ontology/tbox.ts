@@ -64,6 +64,16 @@ export interface RelationshipRules {
   breakupChance: number;
   rebondCooldownSec: number;
 }
+export interface LifeTimeRules {
+  scaleOptions: number[]; // 세월 배속 단계. 성장·수명·생성·번식·출생 타이머에만 곱한다
+  adultLifespanSec: number;
+  lifespanJitter: number; // 개인차 ±비율
+}
+export interface BirthRules {
+  checkSec: number;
+  chancePerAffinity: number;
+  cooldownSec: number;
+}
 export interface PopulationRules {
   babyToAdultSec: number; // R10 T. 아기는 FSM, 성인이 되면 Utility로 전환
   max: number;
@@ -81,6 +91,8 @@ export interface TBox {
   buildEffects: NeedMap;
   livestock: LivestockRules;
   relationship: RelationshipRules;
+  lifeTime: LifeTimeRules;
+  birth: BirthRules;
   population: PopulationRules;
 }
 
@@ -134,7 +146,7 @@ export function loadTBox(raw: unknown): TBox {
     return v;
   };
 
-  const root = obj(raw, "root", ["needs", "tuning", "personalities", "compatibility", "actions", "buildings", "buildEffects", "livestock", "relationship", "population"]);
+  const root = obj(raw, "root", ["needs", "tuning", "personalities", "compatibility", "actions", "buildings", "buildEffects", "livestock", "relationship", "lifeTime", "birth", "population"]);
 
   // 차원은 코드(NEED_DIMS)와 데이터가 같은 순서로 일치해야 한다. 벡터 칸이 어긋나면 모든 계산이 조용히 틀어지기 때문.
   const needs = list(root.needs, "needs");
@@ -275,6 +287,21 @@ export function loadTBox(raw: unknown): TBox {
   // 성립 기준이 이별 기준보다 충분히 높아야 사귀었다 헤어졌다를 반복하지 않는다 (3.7 히스테리시스)
   if (relationship.breakupThreshold >= relationship.romanceThreshold) err("relationship", "이별 기준이 연애 기준 이상");
 
+  const lt = obj(root.lifeTime, "lifeTime", ["scaleOptions", "adultLifespanSec", "lifespanJitter"]);
+  const lifeTime: LifeTimeRules = {
+    scaleOptions: list(lt.scaleOptions, "lifeTime.scaleOptions").map((v, i) => num(v, `lifeTime.scaleOptions[${i}]`, 1)),
+    adultLifespanSec: num(lt.adultLifespanSec, "lifeTime.adultLifespanSec", 1),
+    lifespanJitter: num(lt.lifespanJitter, "lifeTime.lifespanJitter", 0, 0.99),
+  };
+  if (!lifeTime.scaleOptions.includes(1)) err("lifeTime.scaleOptions", "1배속이 없음");
+
+  const bt = obj(root.birth, "birth", ["checkSec", "chancePerAffinity", "cooldownSec"]);
+  const birth: BirthRules = {
+    checkSec: num(bt.checkSec, "birth.checkSec", 0.0001),
+    chancePerAffinity: num(bt.chancePerAffinity, "birth.chancePerAffinity", 0, 1),
+    cooldownSec: num(bt.cooldownSec, "birth.cooldownSec"),
+  };
+
   const q = obj(root.population, "population", ["babyToAdultSec", "max", "initial", "spawnIntervalSec", "minSexRatio", "maxDwellings"]);
   const population: PopulationRules = {
     babyToAdultSec: num(q.babyToAdultSec, "population.babyToAdultSec", 0.0001),
@@ -287,7 +314,7 @@ export function loadTBox(raw: unknown): TBox {
   if (population.initial > population.max) err("population.initial", "max보다 큼");
 
   if (errs.length) throw new TBoxError(errs);
-  return { tuning, personalities, compatibility, actions, buildings, buildEffects, livestock, relationship, population };
+  return { tuning, personalities, compatibility, actions, buildings, buildEffects, livestock, relationship, lifeTime, birth, population };
 }
 
 function sumMaps(a: NeedMap, b: NeedMap): NeedMap {
