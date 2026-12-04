@@ -75,10 +75,10 @@ export function createSim(opts: SimOptions) {
   const idle = (r: Resident) => ({ action: "Idle", x: r.x, y: r.y, effects: {}, phase: "perform" as const, performLeft: T.reevaluateSec });
 
   function choose(r: Resident, cands: Candidate[]): void {
-    const us = cands.map((c) => utility(tbox, w, r, c, false));
-    // 모든 U가 Idle 고정 점수보다 낮으면 Idle (설계 4절)
-    if (!cands.length || Math.max(...us) < T.idleScore) { r.task = idle(r); return; }
-    r.task = taskFrom(cands[policy.choose(us, temperature(tbox, r), rng)]!);
+    // Idle 고정 점수보다 낮은 후보는 뽑기에서 뺀다. 모두 낮으면 Idle (설계 4절)
+    const ok = cands.map((c) => ({ c, u: utility(tbox, w, r, c, false) })).filter((x) => x.u >= T.idleScore);
+    if (!ok.length) { r.task = idle(r); return; }
+    r.task = taskFrom(ok[policy.choose(ok.map((x) => x.u), temperature(tbox, r), rng)]!.c);
   }
 
   function stepResident(r: Resident, crowd: Map<number, number>): void {

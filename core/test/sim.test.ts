@@ -78,6 +78,13 @@ test("급한 욕구가 행동을 정한다: 휴식이 급하면 움막에서 쉬
   assert.equal(cs[us.indexOf(Math.max(...us))]!.action, "Rest");
 });
 
+test("Idle 점수보다 낮은 후보는 뽑지 않는다 (욕구 0인 행동을 고르지 않음)", () => {
+  const sim = createSim({ seed: 5, tbox, screen, residents: 60 });
+  for (const r of sim.snapshot().residents.values()) (r as Resident).needs = NEED_DIMS.map((d) => (d === "rest" ? 1 : 0));
+  sim.step();
+  for (const r of sim.snapshot().residents.values()) assert.equal(r.task?.action, "Rest", `주민 ${r.id}(${r.personality})`);
+});
+
 test("C1: 들린 주민은 후보가 없고, pick하면 안전이 오르며, drop 후 다시 행동한다", () => {
   const r = resident();
   r.held = true;
