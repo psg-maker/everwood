@@ -63,6 +63,9 @@ export interface RelationshipRules {
   breakupCheckSec: number;
   breakupChance: number;
   rebondCooldownSec: number;
+  greetDistancePx: number; // 연인 인사: 우연히 이 거리 안으로 마주치면 2초 하트 (FR-14와 별개)
+  greetDurationSec: number;
+  greetCooldownSec: number;
 }
 export interface LifeTimeRules {
   scaleOptions: number[]; // 세월 배속 단계. 성장·수명·생성·번식·출생 타이머에만 곱한다
@@ -271,7 +274,7 @@ export function loadTBox(raw: unknown): TBox {
     firstPenPopulation: num(l.firstPenPopulation, "livestock.firstPenPopulation", 1),
   };
 
-  const r = obj(root.relationship, "relationship", ["affinityPerChat", "partnerWeightPerAffinity", "decayPerMin", "quarrelPenalty", "romanceThreshold", "romanceChancePerChat", "breakupThreshold", "breakupCheckSec", "breakupChance", "rebondCooldownSec"]);
+  const r = obj(root.relationship, "relationship", ["affinityPerChat", "partnerWeightPerAffinity", "decayPerMin", "quarrelPenalty", "romanceThreshold", "romanceChancePerChat", "breakupThreshold", "breakupCheckSec", "breakupChance", "rebondCooldownSec", "greetDistancePx", "greetDurationSec", "greetCooldownSec"]);
   const relationship: RelationshipRules = {
     affinityPerChat: num(r.affinityPerChat, "relationship.affinityPerChat", 0, 1),
     partnerWeightPerAffinity: num(r.partnerWeightPerAffinity, "relationship.partnerWeightPerAffinity"),
@@ -283,6 +286,9 @@ export function loadTBox(raw: unknown): TBox {
     breakupCheckSec: num(r.breakupCheckSec, "relationship.breakupCheckSec", 0.0001),
     breakupChance: num(r.breakupChance, "relationship.breakupChance", 0, 1),
     rebondCooldownSec: num(r.rebondCooldownSec, "relationship.rebondCooldownSec"),
+    greetDistancePx: num(r.greetDistancePx, "relationship.greetDistancePx", 1),
+    greetDurationSec: num(r.greetDurationSec, "relationship.greetDurationSec", 0.0001),
+    greetCooldownSec: num(r.greetCooldownSec, "relationship.greetCooldownSec"),
   };
   // 성립 기준이 이별 기준보다 충분히 높아야 사귀었다 헤어졌다를 반복하지 않는다 (3.7 히스테리시스)
   if (relationship.breakupThreshold >= relationship.romanceThreshold) err("relationship", "이별 기준이 연애 기준 이상");

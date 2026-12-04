@@ -119,6 +119,9 @@
     "breakupCheckSec": 10,
     "breakupChance": 0.05,
     "rebondCooldownSec": 300,
+    "greetDistancePx": 48,
+    "greetDurationSec": 2,
+    "greetCooldownSec": 180,
     "_note": "12-04 결정 (B1). 상승량은 대화 1회 기준이며 궁합을 곱한다. 대화 상대 가중치 = 1 + 친밀도 × partnerWeightPerAffinity. 다툼: 다혈질이 화남 상태로 대화하면 상승 대신 감소. 기준 0.8·0.3과 성립 확률 10%는 3.7절 값"
   },
   "lifeTime": {
