@@ -1,10 +1,14 @@
 {
   "name": "everwood",
   "private": true,
-  "workspaces": ["core", "app"],
+  "workspaces": [
+    "core",
+    "app"
+  ],
   "scripts": {
     "dev": "npm run tauri -w @everwood/app -- dev",
     "build": "npm run tauri -w @everwood/app -- build --no-bundle",
-    "check": "npm run check -w @everwood/core && npm exec -w @everwood/app -- tsc --noEmit"
+    "check": "npm run check -w @everwood/core && npm exec -w @everwood/app -- tsc --noEmit",
+    "test": "npm test -w @everwood/core"
   }
 }

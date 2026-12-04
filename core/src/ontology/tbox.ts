@@ -1,0 +1,256 @@
+// TBox 로드와 검사 (HLD 5절). 입력은 이미 파싱된 JSON 값이다. 파일 읽기는 호출하는 쪽(app: Vite import, runner: fs)이 한다.
+// 검사는 첫 오류에서 멈추지 않고 모두 모아 던진다: 데이터를 손으로 고칠 때 한 번에 다 보이게 하려고.
+
+export const NEED_DIMS = ["rest", "appetite", "social", "home", "explore", "production", "safety"] as const;
+export type Need = (typeof NEED_DIMS)[number];
+export type NeedMap = Partial<Record<Need, number>>;
+
+export interface Tuning {
+  effectsSumMax: number;
+  idleScore: number;
+  keepBonus: number;
+  distanceCost: number;
+  angryTemperatureBonus: number;
+  reevaluateSec: number;
+  baseRisePerSec: NeedMap;
+  safety: { collision: number; lifted: number; calmPerSec: number };
+  moveDrainPer100px: NeedMap;
+}
+export interface PersonalityType {
+  id: string;
+  riseRate: NeedMap; // 기본 상승 속도에 곱하는 배율. 없는 차원은 1
+  safetyCalm: number;
+  angerDuration: number;
+  costCoef: { distance: number; keep: number };
+  temperature: number;
+}
+export interface ActionType {
+  id: string;
+  needsBuilding: boolean;
+  effects?: NeedMap; // 건물 없이 하는 행동의 효과. 건물 행동은 BuildingFunction.affords에 있다 (R12)
+  drainPerSec?: NeedMap;
+}
+export interface BuildingFunction {
+  id: string;
+  capacity: number;
+  workRequired: number;
+  affords: Record<string, NeedMap>;
+  buildBonusForOwner?: NeedMap;
+}
+export interface LivestockRules {
+  species: string[];
+  meatYield: number;
+  breedIntervalSec: number;
+  breedChance: number;
+  breedCooldownSec: number;
+  spawnIntervalSec: number;
+  maxTotal: number;
+  firstPenPopulation: number;
+}
+export interface PopulationRules {
+  max: number;
+  initial: number;
+  spawnIntervalSec: number;
+  minSexRatio: number;
+  maxDwellings: number;
+}
+export interface TBox {
+  tuning: Tuning;
+  personalities: ReadonlyMap<string, PersonalityType>;
+  compatibility: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  actions: ReadonlyMap<string, ActionType>;
+  buildings: ReadonlyMap<string, BuildingFunction>;
+  buildEffects: NeedMap;
+  livestock: LivestockRules;
+  population: PopulationRules;
+}
+
+export class TBoxError extends Error {
+  readonly problems: string[];
+  constructor(problems: string[]) {
+    super(`TBox 검사 실패 ${problems.length}건:\n- ${problems.join("\n- ")}`);
+    this.problems = problems;
+  }
+}
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const idOf = (v: unknown, i: number) => (isObj(v) && typeof v.id === "string" ? v.id : `#${i}`);
+
+export function loadTBox(raw: unknown): TBox {
+  const errs: string[] = [];
+  const err = (path: string, msg: string) => errs.push(`${path}: ${msg}`);
+
+  // 허용한 키만 받는다. 표시용 키(color, label 등)가 섞이면 여기서 걸린다 (C8). `_`로 시작하는 키는 주석.
+  const obj = (v: unknown, path: string, keys: string[], optional: string[] = []): Obj => {
+    if (!isObj(v)) { err(path, "객체가 아님"); return {}; }
+    for (const k of Object.keys(v)) {
+      if (!k.startsWith("_") && !keys.includes(k) && !optional.includes(k)) err(path, `알 수 없는 키 '${k}'`);
+    }
+    for (const k of keys) if (!(k in v)) err(path, `필수 키 '${k}' 없음`);
+    return v;
+  };
+  const num = (v: unknown, path: string, min = 0, max = Infinity): number => {
+    if (typeof v !== "number" || !Number.isFinite(v)) { err(path, "숫자가 아님"); return 0; }
+    if (v < min || v > max) err(path, `범위 밖 (${v}, 허용 ${min}~${max})`);
+    return v;
+  };
+  const needMap = (v: unknown, path: string): NeedMap => {
+    const o = obj(v, path, [], [...NEED_DIMS]);
+    const out: NeedMap = {};
+    for (const d of NEED_DIMS) if (d in o) out[d] = num(o[d], `${path}.${d}`);
+    return out;
+  };
+  const sum = (m: NeedMap) => Object.values(m).reduce((a, b) => a + (b ?? 0), 0);
+  const uniqueIds = <T extends { id: string }>(list: T[], path: string): Map<string, T> => {
+    const m = new Map<string, T>();
+    for (const x of list) {
+      if (m.has(x.id)) err(path, `id 중복 '${x.id}'`);
+      m.set(x.id, x);
+    }
+    return m;
+  };
+  const list = (v: unknown, path: string): unknown[] => {
+    if (!Array.isArray(v)) { err(path, "배열이 아님"); return []; }
+    return v;
+  };
+
+  const root = obj(raw, "root", ["needs", "tuning", "personalities", "compatibility", "actions", "buildings", "buildEffects", "livestock", "population"]);
+
+  // 차원은 코드(NEED_DIMS)와 데이터가 같은 순서로 일치해야 한다. 벡터 칸이 어긋나면 모든 계산이 조용히 틀어지기 때문.
+  const needs = list(root.needs, "needs");
+  if (needs.join() !== NEED_DIMS.join()) err("needs", `코드의 차원 [${NEED_DIMS.join(", ")}]과 다름`);
+
+  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "baseRisePerSec", "safety", "moveDrainPer100px"]);
+  const s = obj(t.safety, "tuning.safety", ["collision", "lifted", "calmPerSec"]);
+  const tuning: Tuning = {
+    effectsSumMax: num(t.effectsSumMax, "tuning.effectsSumMax", 0.0001),
+    idleScore: num(t.idleScore, "tuning.idleScore"),
+    keepBonus: num(t.keepBonus, "tuning.keepBonus"),
+    distanceCost: num(t.distanceCost, "tuning.distanceCost"),
+    angryTemperatureBonus: num(t.angryTemperatureBonus, "tuning.angryTemperatureBonus"),
+    reevaluateSec: num(t.reevaluateSec, "tuning.reevaluateSec", 0.0001),
+    baseRisePerSec: needMap(t.baseRisePerSec, "tuning.baseRisePerSec"),
+    safety: {
+      collision: num(s.collision, "tuning.safety.collision", 0, 1),
+      lifted: num(s.lifted, "tuning.safety.lifted", 0, 1),
+      calmPerSec: num(s.calmPerSec, "tuning.safety.calmPerSec"),
+    },
+    moveDrainPer100px: needMap(t.moveDrainPer100px, "tuning.moveDrainPer100px"),
+  };
+  if (tuning.baseRisePerSec.safety !== undefined) err("tuning.baseRisePerSec.safety", "안전은 사건형이라 시간 상승이 없어야 함");
+  // effects 합 상한 검사 (4절): 약한 효과를 데이터로 부풀리는 것을 막는다
+  const capCheck = (m: NeedMap, path: string) => {
+    if (sum(m) > tuning.effectsSumMax + 1e-9) err(path, `effects 합 ${sum(m).toFixed(2)} > 상한 ${tuning.effectsSumMax}`);
+  };
+
+  const personalities = uniqueIds(
+    list(root.personalities, "personalities").map((v, i): PersonalityType => {
+      const p = `personalities.${idOf(v, i)}`; // 오류 위치를 번호가 아니라 id로 보여 준다
+      const o = obj(v, p, ["id", "riseRate", "safetyCalm", "angerDuration", "costCoef", "temperature"]);
+      const c = obj(o.costCoef, `${p}.costCoef`, ["distance", "keep"]);
+      return {
+        id: String(o.id),
+        riseRate: needMap(o.riseRate, `${p}.riseRate`),
+        safetyCalm: num(o.safetyCalm, `${p}.safetyCalm`, 0.0001),
+        angerDuration: num(o.angerDuration, `${p}.angerDuration`, 0.0001),
+        costCoef: { distance: num(c.distance, `${p}.costCoef.distance`), keep: num(c.keep, `${p}.costCoef.keep`) },
+        temperature: num(o.temperature, `${p}.temperature`, 0.0001, 1), // 0이면 softmax에서 0으로 나눈다
+      };
+    }),
+    "personalities",
+  );
+
+  // 궁합은 모든 성격 쌍이 있고 대칭이어야 한다 (3.7)
+  const compatRaw = obj(root.compatibility, "compatibility", [...personalities.keys()]);
+  const compatibility = new Map<string, Map<string, number>>();
+  for (const a of personalities.keys()) {
+    const row = obj(compatRaw[a], `compatibility.${a}`, [...personalities.keys()]);
+    compatibility.set(a, new Map([...personalities.keys()].map((b) => [b, num(row[b], `compatibility.${a}.${b}`)] as const)));
+  }
+  for (const a of personalities.keys())
+    for (const b of personalities.keys())
+      if (a < b && compatibility.get(a)?.get(b) !== compatibility.get(b)?.get(a)) err(`compatibility.${a}.${b}`, `대칭 아님 (${b}.${a}와 다름)`);
+
+  const actions = uniqueIds(
+    list(root.actions, "actions").map((v, i): ActionType => {
+      const p = `actions.${idOf(v, i)}`; // 오류 위치를 번호가 아니라 id로 보여 준다
+      const o = obj(v, p, ["id", "needsBuilding"], ["effects", "drainPerSec"]);
+      const a: ActionType = { id: String(o.id), needsBuilding: o.needsBuilding === true };
+      if (typeof o.needsBuilding !== "boolean") err(`${p}.needsBuilding`, "true/false가 아님");
+      if (o.effects !== undefined) { a.effects = needMap(o.effects, `${p}.effects`); capCheck(a.effects, `${p}.effects`); }
+      if (o.drainPerSec !== undefined) a.drainPerSec = needMap(o.drainPerSec, `${p}.drainPerSec`);
+      if (a.needsBuilding && a.effects) err(p, `'${a.id}'은 건물 행동이라 효과는 buildings.affords에 둬야 함`);
+      return a;
+    }),
+    "actions",
+  );
+
+  const buildings = uniqueIds(
+    list(root.buildings, "buildings").map((v, i): BuildingFunction => {
+      const p = `buildings.${idOf(v, i)}`; // 오류 위치를 번호가 아니라 id로 보여 준다
+      const o = obj(v, p, ["id", "capacity", "workRequired", "affords"], ["buildBonusForOwner"]);
+      const affordsRaw = isObj(o.affords) ? o.affords : (err(`${p}.affords`, "객체가 아님"), {});
+      const affords: Record<string, NeedMap> = {};
+      for (const [act, eff] of Object.entries(affordsRaw)) {
+        if (act.startsWith("_")) continue;
+        const ap = `${p}.affords.${act}`;
+        const action = actions.get(act);
+        if (!action) err(ap, `없는 행동 '${act}'`);
+        else if (!action.needsBuilding) err(ap, `'${act}'은 건물 없이 하는 행동`);
+        affords[act] = needMap(eff, ap);
+        capCheck(affords[act], ap);
+      }
+      const b: BuildingFunction = {
+        id: String(o.id),
+        capacity: num(o.capacity, `${p}.capacity`, 1),
+        workRequired: num(o.workRequired, `${p}.workRequired`),
+        affords,
+      };
+      if (o.buildBonusForOwner !== undefined) b.buildBonusForOwner = needMap(o.buildBonusForOwner, `${p}.buildBonusForOwner`);
+      return b;
+    }),
+    "buildings",
+  );
+
+  // 건물 행동은 그 행동을 제공하는 건물이 하나 이상 있어야 후보가 될 수 있다
+  for (const a of actions.values()) {
+    // Build는 완공 건물이 아니라 건설 부지에서 하고, 효과는 buildEffects에서 온다
+    if (a.needsBuilding && a.id !== "Build" && ![...buildings.values()].some((b) => a.id in b.affords)) err(`actions.${a.id}`, "제공하는 건물이 없음");
+    if (!a.needsBuilding && !a.effects && a.id !== "Idle") err(`actions.${a.id}`, "효과가 없음");
+  }
+
+  const buildEffects = needMap(root.buildEffects, "buildEffects");
+  for (const b of buildings.values()) capCheck(sumMaps(buildEffects, b.buildBonusForOwner ?? {}), `Build(${b.id}, 자기 건물)`);
+
+  const l = obj(root.livestock, "livestock", ["species", "meatYield", "breedIntervalSec", "breedChance", "breedCooldownSec", "spawnIntervalSec", "maxTotal", "firstPenPopulation"]);
+  const livestock: LivestockRules = {
+    species: list(l.species, "livestock.species").map(String),
+    meatYield: num(l.meatYield, "livestock.meatYield", 1),
+    breedIntervalSec: num(l.breedIntervalSec, "livestock.breedIntervalSec", 0.0001),
+    breedChance: num(l.breedChance, "livestock.breedChance", 0, 1),
+    breedCooldownSec: num(l.breedCooldownSec, "livestock.breedCooldownSec"),
+    spawnIntervalSec: num(l.spawnIntervalSec, "livestock.spawnIntervalSec", 0.0001),
+    maxTotal: num(l.maxTotal, "livestock.maxTotal", 1),
+    firstPenPopulation: num(l.firstPenPopulation, "livestock.firstPenPopulation", 1),
+  };
+
+  const q = obj(root.population, "population", ["max", "initial", "spawnIntervalSec", "minSexRatio", "maxDwellings"]);
+  const population: PopulationRules = {
+    max: num(q.max, "population.max", 1),
+    initial: num(q.initial, "population.initial", 0),
+    spawnIntervalSec: num(q.spawnIntervalSec, "population.spawnIntervalSec", 0.0001),
+    minSexRatio: num(q.minSexRatio, "population.minSexRatio", 0, 0.5),
+    maxDwellings: num(q.maxDwellings, "population.maxDwellings", 0),
+  };
+  if (population.initial > population.max) err("population.initial", "max보다 큼");
+
+  if (errs.length) throw new TBoxError(errs);
+  return { tuning, personalities, compatibility, actions, buildings, buildEffects, livestock, population };
+}
+
+function sumMaps(a: NeedMap, b: NeedMap): NeedMap {
+  const out: NeedMap = { ...a };
+  for (const d of NEED_DIMS) if (b[d] !== undefined) out[d] = (out[d] ?? 0) + b[d]!;
+  return out;
+}

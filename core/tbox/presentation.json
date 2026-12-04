@@ -1,0 +1,23 @@
+{
+  "_note": "TBox presentation 층. view·UI만 읽는다. Core의 규칙·벡터는 이 파일을 import하지 않는다 (C8).",
+  "needs": {
+    "rest": "휴식", "appetite": "식욕", "social": "사교", "home": "가정",
+    "explore": "탐색", "production": "생산", "safety": "안전"
+  },
+  "personalities": {
+    "Timid":       { "label": "겁 많음", "shirt": ["#4a7bd0", "#2f4f8f"], "collisionAnim": "rub_head" },
+    "Active":      { "label": "활발함", "shirt": ["#5aa05a", "#3a6e3a"], "collisionAnim": "rub_head" },
+    "HotTempered": { "label": "다혈질", "shirt": ["#d04848", "#8e2e2e"], "collisionAnim": "kick" },
+    "Easygoing":   { "label": "느긋함", "shirt": ["#e0c040", "#a88a20"], "collisionAnim": "sit" },
+    "Kind":        { "label": "다정함", "shirt": ["#f0a0b8", "#c07088"], "collisionAnim": "pat" },
+    "Diligent":    { "label": "성실함", "shirt": ["#e8883a", "#a85a20"], "collisionAnim": "dust_off" }
+  },
+  "buildings": {
+    "MainBuilding": { "label": "움막", "appearance": "hut" },
+    "Hearth":       { "label": "공용 화덕", "appearance": "hearth" },
+    "Dwelling":     { "label": "집", "appearance": "house" },
+    "Enclosure":    { "label": "우리", "appearance": "pen" },
+    "Butchery":     { "label": "도축 건물", "appearance": "butchery", "_note": "이름 미정 (U16)" }
+  },
+  "_shirtNote": "파랑·초록·빨강은 결정값(3.8절), 주황 기본색은 결정값(#e8883a). 노랑·분홍과 주황 그림자색은 [제안]: 실제 스프라이트 팔레트로 교체"
+}
