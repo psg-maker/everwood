@@ -24,8 +24,7 @@ export type Command =
   | { type: "pick"; id: number }
   | { type: "moveTo"; x: number; y: number }
   | { type: "drop" }
-  | { type: "breakup"; id: number } // 상태창 "헤어지게 하기" (3.7 이별, 유저 원인)
-  | { type: "setLifeScale"; scale: number }; // 세월 배속 1·2·4× (3.7.0)
+  | { type: "breakup"; id: number }; // 상태창 "헤어지게 하기" (3.7 이별, 유저 원인)
 
 export interface Snapshot {
   time: number;
@@ -33,8 +32,7 @@ export interface Snapshot {
   buildings: ReadonlyMap<number, Readonly<Building>>;
   animals: ReadonlyMap<number, Readonly<Animal>>;
   relations: ReadonlyMap<string, Readonly<Relationship>>;
-  lifeScale: number;
-  life: number; // 세월 시계 (배속을 곱해 흐른 시간)
+  life: number; // 세월 시계. 12-05 배속을 없애 실제 시간과 같다 (세월 수치를 4배 빠른 값으로 바꿈)
 }
 
 export interface SimOptions {
@@ -54,7 +52,7 @@ export function createSim(opts: SimOptions) {
   const w: World = { screen: opts.screen, residents: new Map(), buildings: new Map(), animals: new Map(), nextId: 1, time: 0, relations: new Map() };
   let time = 0;
   // 세월 시계 (3.7.0): 배속을 곱해 흐른다. 성장·수명·자동 생성·번식·출생 타이머만 이 시계를 쓴다. 걷기·욕구·친밀도·건축은 time(1×)
-  let life = 0, lifeScale = 1;
+  let life = 0;
   let events: SimEvent[] = [];
   let heldId: number | undefined;
 
@@ -386,17 +384,18 @@ export function createSim(opts: SimOptions) {
   return {
     step(): void {
       time += DT;
-      life += DT * lifeScale;
+      life += DT;
       w.time = time;
       periodic();
       const crowd = crowdGrid(w, T.crowdCellPx);
       segs = roads(w);
       for (const r of w.residents.values()) stepResident(r, crowd);
       separate(w, T.personalSpacePx);
+      for (const r of w.residents.values()) if (!r.held) Object.assign(r, clampToScreen(w, r.x, r.y)); // 안전장치: 어떤 이유로든 화면 밖이면 되돌린다 (12-05)
       stepAnimals(w, tbox, rng, time, DT);
     },
     snapshot(): Snapshot {
-      return { time, residents: w.residents, buildings: w.buildings, animals: w.animals, relations: w.relations, lifeScale, life };
+      return { time, residents: w.residents, buildings: w.buildings, animals: w.animals, relations: w.relations, life };
     },
     // 일회성 이벤트는 한 번 읽으면 비운다 (HLD 6절): 하트 연출이 정확히 한 번 재생되게
     takeEvents(): SimEvent[] {
@@ -415,8 +414,6 @@ export function createSim(opts: SimOptions) {
       } else if (cmd.type === "breakup") {
         const a = w.residents.get(cmd.id), b = a?.partner !== undefined ? w.residents.get(a.partner) : undefined;
         if (a && b) breakUp(w, tbox, a, b, "User", rng, time, events);
-      } else if (cmd.type === "setLifeScale") {
-        if (tbox.lifeTime.scaleOptions.includes(cmd.scale)) lifeScale = cmd.scale;
       } else if (cmd.type === "moveTo") {
         const r = heldId !== undefined ? w.residents.get(heldId) : undefined;
         if (r) Object.assign(r, clampToScreen(w, cmd.x, cmd.y));

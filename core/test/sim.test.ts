@@ -216,8 +216,9 @@ test("R14: 우리 안 암수가 있으면 번식하고, 쿨다운 동안은 다�
   const always = () => 0; // 확률 판정이 항상 성공하도록
   assert.equal(breedPens(w, tbox, always, 100).length, 1);
   assert.equal([...w.animals.values()].filter((a) => a.pen === 50 && a.species === "Chicken").length, 3);
-  assert.equal(breedPens(w, tbox, always, 100 + 59).length, 0); // 쿨다운 60초
-  assert.equal(breedPens(w, tbox, always, 100 + 60).length, 1);
+  const cd = tbox.livestock.breedCooldownSec;
+  assert.equal(breedPens(w, tbox, always, 100 + cd - 1).length, 0); // 쿨다운
+  assert.equal(breedPens(w, tbox, always, 100 + cd).length, 1);
 });
 
 test("R14·C10: 몰고 들어오는 중인 가축으로 자리가 차면 번식하지 않는다 (4× Runner가 잡은 11마리)", () => {
@@ -383,16 +384,12 @@ test("연인 인사: 가까이 있는 연인이 둘 다 한가하면 멈춰 인�
   assert.equal(b.greetUntil, tbox.relationship.greetDurationSec);
 });
 
-test("세월 4×: 연애·출생·성장·수명 사망이 일어나고 인구 상한을 지킨다", () => {
-  // 기본값으로는 첫 연애가 약 30분 뒤라 테스트가 길어진다. 흐름 검증만 하려고 상승량·출생 확률을 올린다
+test("세월 (12-05 배속 없음, 이전 4× 값이 기본): 연애·출생·성장·수명 사망이 일어나고 인구 상한을 지킨다", () => {
+  // 흐름 검증만 하려고 출생 확률을 올린다
   const raw = JSON.parse(readFileSync(new URL("../tbox/semantic.json", import.meta.url), "utf8"));
-  raw.relationship.affinityPerChat = 0.5;
   raw.birth.chancePerAffinity = 1;
-  raw.lifeTime.adultLifespanSec = 3600; // 12-05 수명 2배(7200)면 20분 안에 4×로도 죽지 않는다. 흐름만 본다
-  const sim = createSim({ seed: 1, tbox: loadTBox(raw), screen }); // seed 1: 11분 연애, 12분 출생 (12-04 측정)
-  sim.command({ type: "setLifeScale", scale: 3 }); // 허용 밖 값은 무시
-  assert.equal(sim.snapshot().lifeScale, 1);
-  sim.command({ type: "setLifeScale", scale: 4 });
+  raw.lifeTime.adultLifespanSec = 900; // 기본 1800(±20%)이면 20분 안에 죽지 않는다. 흐름만 본다
+  const sim = createSim({ seed: 1, tbox: loadTBox(raw), screen });
   const seen: Record<string, number> = {};
   let grown = 0;
   const babies = new Set<number>();

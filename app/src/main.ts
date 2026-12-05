@@ -273,7 +273,6 @@ function loop(now: number) {
     const babies = rs.filter((r) => r.stage === "Baby").length;
     counts.delete("Baby");
     document.querySelector("#hud")!.textContent = [
-      `세월 ${s.lifeScale}×`,
       `인구 ${rs.length} (어른 ${rs.length - babies} · 아기 ${babies}) · 커플 ${[...s.relations.values()].filter((x) => x.kind === "Romance").length}`,
       `집 ${nb("Dwelling")} · 우리 ${nb("Enclosure")} · 가축 ${s.animals.size} · 고기 ${bs.reduce((n, b) => n + (b.stock ?? 0), 0)}`,
       `하는 일: ${[...counts].map(([k, v]) => `${k} ${v}`).join(" · ")}`,
@@ -308,11 +307,10 @@ async function startClickThrough() {
 }
 if (inTauri) startClickThrough();
 
-// 트레이 메뉴 (lib.rs): 세월 배속, 상태창 보기/숨기기
-// shortcut: 창을 닫았다 열면 시뮬레이션과 함께 배속·표시 상태도 처음으로 돌아간다. 설정 저장은 MVP에서
+// 트레이 메뉴 (lib.rs): 상태창 보기/숨기기
+// shortcut: 창을 닫았다 열면 시뮬레이션과 함께 표시 상태도 처음으로 돌아간다. 설정 저장은 MVP에서
 if (inTauri) listen<string>("tray", ({ payload }) => {
   if (payload === "status") document.querySelector<HTMLElement>("#hud")!.hidden = !document.querySelector<HTMLElement>("#hud")!.hidden;
-  else sim.command({ type: "setLifeScale", scale: Number(payload.slice(4)) });
 });
 
 // 드래그 → command pick / moveTo / drop (HLD 3절). 잡은 지점과 발 위치의 차이를 유지해 잡는 순간 튀지 않게 한다

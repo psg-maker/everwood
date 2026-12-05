@@ -100,7 +100,6 @@ export interface RelationshipRules {
   inviteBonus: number; // 초대받은 동안 상대의 GoHomeTogether 점수에 더하는 값
 }
 export interface LifeTimeRules {
-  scaleOptions: number[]; // 세월 배속 단계. 성장·수명·생성·번식·출생 타이머에만 곱한다
   adultLifespanSec: number;
   lifespanJitter: number; // 개인차 ±비율
 }
@@ -363,13 +362,11 @@ export function loadTBox(raw: unknown): TBox {
   if (livestock.stateMinSec > livestock.stateMaxSec) err("livestock", "stateMinSec > stateMaxSec");
   if (relationship.breakupThreshold >= relationship.romanceThreshold) err("relationship", "이별 기준이 연애 기준 이상");
 
-  const lt = obj(root.lifeTime, "lifeTime", ["scaleOptions", "adultLifespanSec", "lifespanJitter"]);
+  const lt = obj(root.lifeTime, "lifeTime", ["adultLifespanSec", "lifespanJitter"]);
   const lifeTime: LifeTimeRules = {
-    scaleOptions: list(lt.scaleOptions, "lifeTime.scaleOptions").map((v, i) => num(v, `lifeTime.scaleOptions[${i}]`, 1)),
     adultLifespanSec: num(lt.adultLifespanSec, "lifeTime.adultLifespanSec", 1),
     lifespanJitter: num(lt.lifespanJitter, "lifeTime.lifespanJitter", 0, 0.99),
   };
-  if (!lifeTime.scaleOptions.includes(1)) err("lifeTime.scaleOptions", "1배속이 없음");
 
   const bt = obj(root.birth, "birth", ["checkSec", "chancePerAffinity", "cooldownSec"]);
   const birth: BirthRules = {

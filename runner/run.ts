@@ -15,8 +15,7 @@ const { values: a } = parseArgs({
     residents: { type: "string" },
     policy: { type: "string", default: "utility" }, // MVP는 utility 하나 (HLD 8절)
     out: { type: "string", default: "logs" },
-    tbox: { type: "string" },
-    scale: { type: "string", default: "1" }, // 세월 배속 1·2·4 (3.7.0) // 수치 조정 실험용: 고친 semantic.json 경로 (4절 B안: 코드는 그대로, 데이터만 바꾼다)
+    tbox: { type: "string" }, // 수치 조정 실험용: 고친 semantic.json 경로 (4절 B안: 코드는 그대로, 데이터만 바꾼다)
   },
 });
 if (a.policy !== "utility") throw new Error(`정책 '${a.policy}' 없음. MVP는 utility만 있다`);
@@ -24,8 +23,6 @@ if (a.policy !== "utility") throw new Error(`정책 '${a.policy}' 없음. MVP는
 const tbox = loadTBox(JSON.parse(readFileSync(a.tbox ?? new URL("../core/tbox/semantic.json", import.meta.url), "utf8")));
 const screen = { w: 1920, h: 1080 };
 const sim = createSim({ seed: Number(a.seed), tbox, screen, residents: a.residents ? Number(a.residents) : undefined });
-sim.command({ type: "setLifeScale", scale: Number(a.scale) });
-if (sim.snapshot().lifeScale !== Number(a.scale)) throw new Error(`배속 ${a.scale} 없음. ${tbox.lifeTime.scaleOptions}만 된다`);
 const world = { screen, residents: sim.snapshot().residents, buildings: sim.snapshot().buildings, animals: sim.snapshot().animals, nextId: 0 } as never;
 
 // 떨림 (12-04 재정의): 시작 10초 안의 끼어들기 중 '헛전환'만 센다 = 같은 행동으로 다시(장소만 바뀜) 또는 A→B→A 왕복.

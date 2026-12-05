@@ -120,12 +120,12 @@
   "livestock": {
     "species": ["Cow", "Pig", "Chicken"],
     "meatYield": 10,
-    "breedIntervalSec": 30,
+    "breedIntervalSec": 7.5,
     "breedChance": 0.2,
-    "breedCooldownSec": 60,
+    "breedCooldownSec": 15,
     "pairsKeptPerPen": 2,
     "adultsPerExtraPen": 100,
-    "spawnIntervalSec": 60,
+    "spawnIntervalSec": 15,
     "maxTotal": 150,
     "firstPenPopulation": 10,
     "speedPxPerSec": 20,
@@ -137,13 +137,13 @@
   },
 
   "relationship": {
-    "affinityPerChat": 0.25,
+    "affinityPerChat": 1,
     "partnerWeightPerAffinity": 30,
-    "decayPerMin": 0.01,
+    "decayPerMin": 0.04,
     "quarrelPenalty": 0.1,
     "romanceThreshold": 0.8,
     "romanceChancePerChat": 0.1,
-    "breakupThreshold": 0.3,
+    "breakupThreshold": 0.5,
     "breakupCheckSec": 10,
     "breakupChance": 0.05,
     "rebondCooldownSec": 300,
@@ -155,13 +155,12 @@
     "_note": "12-04 결정 (B1). 상승량은 대화 1회 기준이며 궁합을 곱한다. [결정 12-04 튜닝] affinityPerChat 0.15→0.25, partnerWeightPerAffinity 2→10: 기존 값은 60분 연애 0건(대화 상대가 100명 이상으로 흩어짐). 변경 후 연애 8·첫 연애 32분 (시드 42). [결정 12-04] partnerWeightPerAffinity 10→30: 시드 42/7/1 연애 1·11·4 → 11·10·9, 첫 연애 10~14분. 40은 8·13·14로 편차가 커서 기각. 대화 상대 가중치 = 1 + 친밀도 × partnerWeightPerAffinity. 다툼: 다혈질이 화남 상태로 대화하면 상승 대신 감소. 기준 0.8·0.3과 성립 확률 10%는 3.7절 값. [제안, 12-04] 귀가 초대 10초 동안 상대 점수 +0.1(유지 보너스와 같은 크기)"
   },
   "lifeTime": {
-    "scaleOptions": [1, 2, 4],
-    "adultLifespanSec": 7200,
+    "adultLifespanSec": 1800,
     "lifespanJitter": 0.2,
-    "_note": "12-04 결정. 세월 배속은 성장·수명·자동 생성(주민·가축)·번식·출생 타이머에만 곱한다. 걷기·애니메이션·욕구·친밀도·건축은 항상 1×. 굶주림 사망 없음"
+    "_note": "12-05 결정: 세월 배속을 없앴다. 이전 4× 값을 기본으로 한다 (수명·성장·자동 생성·번식·출생 타이머 ÷4, 친밀도 상승·감소 ×4). 굶주림 사망 없음"
   },
 
-  "birth": { "checkSec": 10, "chancePerAffinity": 0.15, "cooldownSec": 180, "_note": "3.7절 값" },
+  "birth": { "checkSec": 2.5, "chancePerAffinity": 0.15, "cooldownSec": 45, "_note": "3.7절 값" },
 
-  "population": { "babyToAdultSec": 300, "max": 300, "initial": 6, "spawnIntervalSec": 30, "minSexRatio": 0.2, "maxDwellings": 100, "babyRoamPx": 40, "babySpeedPxPerSec": 20, "_note": "babyRoamPx·babySpeedPxPerSec [제안, 12-04]. 나머지는 결정값" }
+  "population": { "babyToAdultSec": 75, "max": 300, "initial": 6, "spawnIntervalSec": 7.5, "minSexRatio": 0.2, "maxDwellings": 100, "babyRoamPx": 40, "babySpeedPxPerSec": 20, "_note": "babyRoamPx·babySpeedPxPerSec [제안, 12-04]. 나머지는 결정값" }
 }

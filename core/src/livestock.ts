@@ -1,6 +1,6 @@
 // 가축 FSM과 가축 규칙 (HLD 3절 livestock, 설계 3.7 가축·R14·R15·C9·C10)
 import type { TBox } from "./ontology/tbox.ts";
-import { dist, inTerritory, territoryPoint, type Animal, type Building, type Rng, type World } from "./world.ts";
+import { clampToScreen, dist, inTerritory, territoryPoint, type Animal, type Building, type Rng, type World } from "./world.ts";
 
 export const penAnimals = (w: World, penId: number) => [...w.animals.values()].filter((a) => a.pen === penId);
 
@@ -57,7 +57,8 @@ export function stepAnimals(w: World, tbox: TBox, rng: Rng, time: number, dt: nu
         const pen = a.pen !== undefined ? w.buildings.get(a.pen) : undefined;
         const [cx, cy, R] = pen ? [pen.x, pen.y, L.penRoamPx] : [a.x, a.y, L.wanderPx];
         const ang = rng() * Math.PI * 2, d = R * Math.sqrt(rng());
-        const tx = cx + Math.cos(ang) * d, ty = cy + Math.sin(ang) * d;
+        // 12-05: 화면 안으로. 우리가 화면 끝에 붙으면 가축이 화면 밖으로 나가고, 몰이하는 주민이 따라 나갔다
+        const { x: tx, y: ty } = clampToScreen(w, cx + Math.cos(ang) * d, cy + Math.sin(ang) * d);
         // 방목 가축도 목적지는 문명 영역 안 (3.7.1). 밖이면 이번에는 그 자리에서 풀을 뜯는다
         if (pen || inTerritory(w, tbox, tx, ty)) { a.tx = tx; a.ty = ty; } else a.state = "graze";
       }
