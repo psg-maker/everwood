@@ -70,6 +70,7 @@ export interface LivestockRules {
   breedIntervalSec: number;
   breedChance: number;
   breedCooldownSec: number;
+  adultsPerExtraPen: number; // 종마다 우리 1곳 + 어른 이 수마다 1곳 더 (12-05)
   pairsKeptPerPen: number; // C9: 우리마다 암수 각각 이만큼은 도축하지 않고 남긴다 = 번식 쌍 수
   spawnIntervalSec: number;
   maxTotal: number;
@@ -319,7 +320,7 @@ export function loadTBox(raw: unknown): TBox {
   const buildEffects = needMap(root.buildEffects, "buildEffects");
   for (const b of buildings.values()) capCheck(sumMaps(buildEffects, b.buildBonusForOwner ?? {}), `Build(${b.id}, 자기 건물)`);
 
-  const l = obj(root.livestock, "livestock", ["species", "meatYield", "breedIntervalSec", "breedChance", "breedCooldownSec", "pairsKeptPerPen", "spawnIntervalSec", "maxTotal", "firstPenPopulation", "speedPxPerSec", "stateMinSec", "stateMaxSec", "wanderPx", "penRoamPx"]);
+  const l = obj(root.livestock, "livestock", ["species", "meatYield", "breedIntervalSec", "breedChance", "breedCooldownSec", "pairsKeptPerPen", "adultsPerExtraPen", "spawnIntervalSec", "maxTotal", "firstPenPopulation", "speedPxPerSec", "stateMinSec", "stateMaxSec", "wanderPx", "penRoamPx"]);
   const livestock: LivestockRules = {
     species: list(l.species, "livestock.species").map(String),
     meatYield: num(l.meatYield, "livestock.meatYield", 1),
@@ -327,6 +328,7 @@ export function loadTBox(raw: unknown): TBox {
     breedChance: num(l.breedChance, "livestock.breedChance", 0, 1),
     breedCooldownSec: num(l.breedCooldownSec, "livestock.breedCooldownSec"),
     pairsKeptPerPen: num(l.pairsKeptPerPen, "livestock.pairsKeptPerPen", 1),
+    adultsPerExtraPen: num(l.adultsPerExtraPen, "livestock.adultsPerExtraPen", 1),
     spawnIntervalSec: num(l.spawnIntervalSec, "livestock.spawnIntervalSec", 0.0001),
     maxTotal: num(l.maxTotal, "livestock.maxTotal", 1),
     firstPenPopulation: num(l.firstPenPopulation, "livestock.firstPenPopulation", 1),

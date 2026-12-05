@@ -298,6 +298,12 @@ test("우리 추가: 받아 줄 우리가 없는 방목 가축이 있으면 우�
   for (let i = 4; i <= PEN + 2; i++) animal(w, i, "Cow", "F", 50);
   animal(w, 99, "Cow", "F");
   assert.equal(siteNeeded(w, tbox), null);
+  // 어른이 adultsPerExtraPen명이 되면 종마다 1곳 더 지을 수 있다
+  for (let i = 0; i < tbox.livestock.adultsPerExtraPen; i++) w.residents.set(1000 + i, resident({ id: 1000 + i }));
+  w.buildings.set(41, { id: 41, fn: "Hearth", x: 900, y: 636, complete: true, progress: 30, stock: 0 }); // 화덕·도축 추가 규칙은 채운 상태
+  w.buildings.set(42, { id: 42, fn: "Hearth", x: 1020, y: 636, complete: true, progress: 30, stock: 0 });
+  w.buildings.set(61, { id: 61, fn: "Butchery", x: 1248, y: 540, complete: true, progress: 60 });
+  assert.equal(siteNeeded(w, noSpare), "Enclosure");
 });
 
 test("건축 (12-05): 부지 하나에 buildersPerSite명까지만 Build 후보가 생긴다", () => {

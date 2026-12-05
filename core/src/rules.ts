@@ -156,11 +156,14 @@ export function siteNeeded(w: World, tbox: TBox): string | null {
   // 12-04 추가: 도축 건물 1곳(수용 2)의 처리량 상한이 4× 굶주림의 원인이었다 (설계 3.7.0). 성인 수가 도축 건물 수 × 이 값을 넘으면 하나 더
   if (count("Butchery") > 0 && adults > count("Butchery") * tbox.tuning.residentsPerButchery) needs.push("Butchery");
   // 12-04 추가: 받아 줄 우리가 없는 방목 가축이 있으면 우리를 하나 더 (우리 1곳 = 한 종, C10). 짓는 중인 우리가 있으면 기다린다
-  // 12-05: 종마다 우리 1곳까지. 꽉 찬 우리마다 새 우리를 지어 집보다 많아졌다. 대신 우리를 키웠다 (capacity 20)
+  // 12-05: 종마다 우리 1곳 + 어른 adultsPerExtraPen명마다 1곳 더. 꽉 찰 때마다 지으면 15곳까지 늘었고,
+  // 1곳으로 막으면 번식 쌍이 고정돼 1×에서 인구 250명을 넘자 고기가 바닥났다 (120분 측정)
   const pens = bs.filter((b) => b.fn === "Enclosure");
-  const penned = new Set(pens.flatMap((p) => penAnimals(w, p.id).map((a) => a.species)));
-  if (pens.length && pens.every((p) => p.complete) && pens.length < tbox.livestock.species.length &&
-      [...w.animals.values()].some((a) => a.pen === undefined && !penned.has(a.species) && !pens.some((p) => penAccepts(w, tbox, p, a.species)))) needs.push("Enclosure");
+  const perSpecies = 1 + Math.floor(adults / tbox.livestock.adultsPerExtraPen);
+  const penCount = new Map<string, number>();
+  for (const p of pens) { const s = penAnimals(w, p.id)[0]?.species; if (s) penCount.set(s, (penCount.get(s) ?? 0) + 1); }
+  if (pens.length && pens.every((p) => p.complete) &&
+      [...w.animals.values()].some((a) => a.pen === undefined && (penCount.get(a.species) ?? 0) < perSpecies && !pens.some((p) => penAccepts(w, tbox, p, a.species)))) needs.push("Enclosure");
   // 빈 집(부지 포함) 수가 동거 대기 커플 수보다 적으면 집 부지 (U8). 집 수 상한 maxDwellings
   const lived = new Set([...w.residents.values()].map((r) => r.home));
   const emptyHomes = bs.filter((b) => b.fn === "Dwelling" && !lived.has(b.id)).length;
