@@ -9,6 +9,6 @@
   },
   "scripts": {
     "check": "tsc",
-    "test": "node --test test/"
+    "test": "node --test test/*.test.ts"
   }
 }
