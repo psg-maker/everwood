@@ -277,11 +277,13 @@ function loop(now: number) {
 requestAnimationFrame(loop);
 
 // 클릭 통과 전환 (PoC 1c, HLD 6절). 기본은 통과, 커서가 주민 위에 있을 때만 클릭을 받는다
-const win = getCurrentWindow();
+// 브라우저(vite)로 열면 Tauri API가 없다. 그때는 클릭 통과·트레이 없이 그리기만 한다
+const inTauri = "__TAURI_INTERNALS__" in window;
 let passThrough = true;
 let held = false;
 
 async function startClickThrough() {
+  const win = getCurrentWindow();
   await win.setIgnoreCursorEvents(true);
   const origin = await win.innerPosition();
   const scale = await win.scaleFactor();
@@ -295,11 +297,11 @@ async function startClickThrough() {
     }
   }, 33);
 }
-startClickThrough();
+if (inTauri) startClickThrough();
 
 // 트레이 메뉴 (lib.rs): 세월 배속, 상태창 보기/숨기기
 // shortcut: 창을 닫았다 열면 시뮬레이션과 함께 배속·표시 상태도 처음으로 돌아간다. 설정 저장은 MVP에서
-listen<string>("tray", ({ payload }) => {
+if (inTauri) listen<string>("tray", ({ payload }) => {
   if (payload === "status") document.querySelector<HTMLElement>("#hud")!.hidden = !document.querySelector<HTMLElement>("#hud")!.hidden;
   else sim.command({ type: "setLifeScale", scale: Number(payload.slice(4)) });
 });
