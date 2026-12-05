@@ -129,36 +129,43 @@ function drawRoads() {
   ctx.stroke();
 }
 
+// 건물 그림: Codex B안 (docs/sprites/codex_v3/B → assets/buildings 복사본). 기준 = 건물 좌표에 그림 중심
+// shortcut: generate.ps1을 다시 돌리면 assets/buildings로 직접 복사해야 한다
+const buildingImgs = new Map<string, HTMLImageElement>();
+for (const [path, url] of Object.entries(import.meta.glob<string>("./assets/buildings/*.png", { eager: true, import: "default" }))) {
+  const img = new Image();
+  img.src = url;
+  buildingImgs.set(path.slice(path.lastIndexOf("/") + 1, -4), img);
+}
+const drawCentered = (name: string, x: number, y: number) => {
+  const img = buildingImgs.get(name)!;
+  ctx.drawImage(img, Math.round(x - img.width / 2), Math.round(y - img.height / 2));
+};
+
 function drawBuilding(b: Readonly<Building>, t: number) {
-  // shortcut: 건물 외형(복셀 렌더링, 3.8절)이 나오기 전 임시 도형. 기준 = 건물 좌표(중심)
   const { x, y } = b;
   if (!b.complete) {
-    // 부지: 말뚝 네 개 + 진행률 막대
-    ctx.fillStyle = "#8a5a3a";
-    for (const [dx, dy] of [[-14, -6], [14, -6], [-14, 6], [14, 6]]) ctx.fillRect(x + dx! - 1, y + dy! - 5, 2, 6);
+    // 부지: B안 말뚝 그림 + 진행률 막대
+    drawCentered("site", x, y);
     const p = Math.min(b.progress / tbox.buildings.get(b.fn)!.workRequired, 1);
-    ctx.fillStyle = "#0008"; ctx.fillRect(x - 15, y + 10, 30, 3);
-    ctx.fillStyle = "#e0c060"; ctx.fillRect(x - 15, y + 10, Math.round(30 * p), 3);
+    ctx.fillStyle = "#0008"; ctx.fillRect(x - 15, y + 18, 30, 3);
+    ctx.fillStyle = "#e0c060"; ctx.fillRect(x - 15, y + 18, Math.round(30 * p), 3);
     return;
   }
   if (b.fn === "Enclosure") {
-    // 울타리: 사각형 테두리
+    // 울타리: 사각형 테두리. shortcut: B안 pen.png는 마름모(66×76)라 지금의 사각 우리 영역(±penRoamPx)과 맞지 않는다. 우리 그림을 사각으로 다시 받거나 영역을 마름모로 바꿀 때까지 선으로 그린다
     ctx.strokeStyle = "#8a5a3a"; ctx.lineWidth = 2;
     ctx.strokeRect(x - tbox.livestock.penRoamPx - 8, y - tbox.livestock.penRoamPx - 8, (tbox.livestock.penRoamPx + 8) * 2, (tbox.livestock.penRoamPx + 8) * 2);
     return;
   }
   if (b.fn === "Hearth") {
-    // 돌 둘레 + 깜빡이는 불
-    ctx.fillStyle = "#777";
-    for (let i = 0; i < 8; i++) ctx.fillRect(Math.round(x + Math.cos(i * 0.785) * 9) - 2, Math.round(y + Math.sin(i * 0.785) * 5) - 2, 4, 3);
-    const f = Math.floor(t * 6) % 2;
-    ctx.fillStyle = "#e8883a"; ctx.fillRect(x - 3, y - 7 - f, 6, 7 + f);
-    ctx.fillStyle = "#f0d060"; ctx.fillRect(x - 1, y - 4, 2, 4);
-    ctx.fillStyle = "#fff"; ctx.font = "10px monospace"; ctx.fillText(`고기 ${b.stock ?? 0}`, x - 16, y + 18); // 재고 (임시 표시)
+    drawCentered(`hearth_${Math.floor(t * 6) % 3}`, x, y); // 불꽃 3프레임
+    ctx.fillStyle = "#fff"; ctx.font = "10px monospace"; ctx.fillText(`고기 ${b.stock ?? 0}`, x - 16, y + 24); // 재고 (임시 표시)
     return;
   }
-  if (b.fn !== "MainBuilding") { ctx.fillStyle = "#7a5a3a"; ctx.fillRect(x - 12, y - 10, 24, 18); return; } // 아직 그림 없는 건물
-  drawHut(x, y);
+  if (b.fn === "Dwelling") { drawCentered("house", x, y); return; }
+  if (b.fn === "MainBuilding") { drawCentered("hut", x, y); return; }
+  ctx.fillStyle = "#7a5a3a"; ctx.fillRect(x - 12, y - 10, 24, 18); // 아직 그림 없는 건물 (도축 건물)
 }
 // shortcut: 가축 그림(REQUEST_v11) 전 임시 도형. 옆모습 크기 [제안] 소 24×16 · 돼지 16×12 · 닭 10×10, 기준 = 발 중앙
 const ANIMAL_LOOK: Record<string, { w: number; h: number; body: string; spot: string }> = {
@@ -216,17 +223,6 @@ function drawGraves(t: number) {
   }
 }
 
-function drawHut(x: number, y: number) {
-  ctx.fillStyle = "#7a5a3a";
-  ctx.fillRect(x - 24, y - 8, 48, 24);
-  ctx.fillStyle = "#a8743c";
-  ctx.beginPath();
-  ctx.moveTo(x - 32, y - 8); ctx.lineTo(x, y - 36); ctx.lineTo(x + 32, y - 8);
-  ctx.fill();
-  ctx.fillStyle = "#3a2a22";
-  ctx.fillRect(x - 6, y + 2, 12, 14);
-}
-
 // 고정 30Hz 틱, 렌더 30fps 상한, 한 프레임에 최대 3틱까지 따라잡고 나머지는 버린다 (HLD 4절)
 const TICK_MS = DT * 1000;
 let last = 0, acc = 0;
@@ -250,7 +246,7 @@ function loop(now: number) {
   const t = sim.snapshot().time;
   takeEvents(t);
   drawRoads();
-  for (const b of sim.snapshot().buildings.values()) drawBuilding(b, t);
+  for (const b of [...sim.snapshot().buildings.values()].sort((a, b) => a.y - b.y)) drawBuilding(b, t); // 위쪽 건물부터 (집 그림 44px가 간격 40px보다 넓어 겹친다)
   drawGraves(t);
   for (const a of sim.snapshot().animals.values()) drawAnimal(a, t); // shortcut: 주민과 y 정렬을 합치지 않았다. 가축이 늘 주민 뒤에 그려진다
   for (const { r, x, y } of drawOrder()) {
