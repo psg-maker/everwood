@@ -112,7 +112,8 @@ export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: M
 
   for (const b of w.buildings.values()) {
     const fn = tbox.buildings.get(b.fn)!;
-    if (occupants(w, b.id) - (r.task?.building === b.id ? 1 : 0) >= fn.capacity) continue;
+    const cap = b.complete ? fn.capacity : Math.min(fn.capacity, tbox.tuning.buildersPerSite); // 12-05: 부지에 너무 많이 달라붙었다
+    if (occupants(w, b.id) - (r.task?.building === b.id ? 1 : 0) >= cap) continue;
     // 건설 중 부지는 Build 후보만 준다. 효과는 buildEffects (자기 집 보너스는 집 주인이 생기는 연애 단계에서)
     if (!b.complete) {
       // 자기 집을 지으면 생산 + 가정 보너스 (U6). TBox 로드 때 합이 상한 이하인지 검사했다
@@ -150,9 +151,11 @@ export function siteNeeded(w: World, tbox: TBox): string | null {
   // 12-04 추가: 도축 건물 1곳(수용 2)의 처리량 상한이 4× 굶주림의 원인이었다 (설계 3.7.0). 성인 수가 도축 건물 수 × 이 값을 넘으면 하나 더
   if (count("Butchery") > 0 && adults > count("Butchery") * tbox.tuning.residentsPerButchery) needs.push("Butchery");
   // 12-04 추가: 받아 줄 우리가 없는 방목 가축이 있으면 우리를 하나 더 (우리 1곳 = 한 종, C10). 짓는 중인 우리가 있으면 기다린다
+  // 12-05: 종마다 우리 1곳까지. 꽉 찬 우리마다 새 우리를 지어 집보다 많아졌다. 대신 우리를 키웠다 (capacity 20)
   const pens = bs.filter((b) => b.fn === "Enclosure");
-  if (pens.length && pens.every((p) => p.complete) &&
-      [...w.animals.values()].some((a) => a.pen === undefined && !pens.some((p) => penAccepts(w, tbox, p, a.species)))) needs.push("Enclosure");
+  const penned = new Set(pens.flatMap((p) => penAnimals(w, p.id).map((a) => a.species)));
+  if (pens.length && pens.every((p) => p.complete) && pens.length < tbox.livestock.species.length &&
+      [...w.animals.values()].some((a) => a.pen === undefined && !penned.has(a.species) && !pens.some((p) => penAccepts(w, tbox, p, a.species)))) needs.push("Enclosure");
   // 빈 집(부지 포함) 수가 동거 대기 커플 수보다 적으면 집 부지 (U8). 집 수 상한 maxDwellings
   const lived = new Set([...w.residents.values()].map((r) => r.home));
   const emptyHomes = bs.filter((b) => b.fn === "Dwelling" && !lived.has(b.id)).length;

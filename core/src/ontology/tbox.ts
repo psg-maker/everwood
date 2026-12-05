@@ -24,6 +24,7 @@ export interface Tuning {
   stunnedSec: number; // 충돌 연출 시간 (C2)
   emotionSec: number; // 충돌 뒤 화남·아픔 지속 기본값. 화남은 성격 angerDuration을 곱한다
   buildingSpacingPx: number; // 부모 건물에서 새 부지까지 거리. 건물끼리 최소 간격은 이 값의 절반 (점유 영역 대신)
+  buildersPerSite: number; // 짓는 중인 부지 하나에 붙는 주민 수 상한 (12-05)
   maxConcurrentSites: number; // 동시에 짓는 부지 수 상한 (U8)
   eatMinAppetite: number; // 식욕이 이 값 이상일 때만 Eat을 할 수 있다 (덜 배고플 때 1인분을 통째로 먹는 낭비 방지)
   housingSpacingPx: number; // 집끼리 간격 (다닥다닥 배치, 다른 건물과는 buildingSpacingPx 기준)
@@ -181,7 +182,7 @@ export function loadTBox(raw: unknown): TBox {
   const needs = list(root.needs, "needs");
   if (needs.join() !== NEED_DIMS.join()) err("needs", `코드의 차원 [${NEED_DIMS.join(", ")}]과 다름`);
 
-  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "footprintPx", "stunnedSec", "emotionSec", "buildingSpacingPx", "housingSpacingPx", "maxConcurrentSites", "eatMinAppetite", "residentsPerHearth", "residentsPerButchery", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
+  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "footprintPx", "stunnedSec", "emotionSec", "buildingSpacingPx", "housingSpacingPx", "maxConcurrentSites", "buildersPerSite", "eatMinAppetite", "residentsPerHearth", "residentsPerButchery", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
   const s = obj(t.safety, "tuning.safety", ["collision", "lifted", "calmPerSec"]);
   const tuning: Tuning = {
     effectsSumMax: num(t.effectsSumMax, "tuning.effectsSumMax", 0.0001),
@@ -203,6 +204,7 @@ export function loadTBox(raw: unknown): TBox {
     emotionSec: num(t.emotionSec, "tuning.emotionSec"),
     buildingSpacingPx: num(t.buildingSpacingPx, "tuning.buildingSpacingPx", 1),
     maxConcurrentSites: num(t.maxConcurrentSites, "tuning.maxConcurrentSites", 1),
+    buildersPerSite: num(t.buildersPerSite, "tuning.buildersPerSite", 1),
     eatMinAppetite: num(t.eatMinAppetite, "tuning.eatMinAppetite", 0, 1),
     housingSpacingPx: num(t.housingSpacingPx, "tuning.housingSpacingPx", 1),
     residentsPerButchery: num(t.residentsPerButchery, "tuning.residentsPerButchery", 1),

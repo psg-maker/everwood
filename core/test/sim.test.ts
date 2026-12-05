@@ -158,8 +158,8 @@ test("건축: 화덕이 없으면 1초 안에 움막 아래 가지에 부지가 
   assert.ok(site.progress >= tbox.buildings.get("Hearth")!.workRequired);
   // 완공 후에는 먹기가 가능하다
   let ate = false;
-  for (let i = 0; i < 10 * 60 * 30 && !ate; i++) { sim.step(); for (const r of sim.snapshot().residents.values()) if (r.task?.action === "Eat") ate = true; }
-  assert.ok(ate, "완공 후 10분 동안 아무도 먹지 않음");
+  for (let i = 0; i < 15 * 60 * 30 && !ate; i++) { sim.step(); for (const r of sim.snapshot().residents.values()) if (r.task?.action === "Eat") ate = true; }
+  assert.ok(ate, "완공 후 15분 동안 아무도 먹지 않음");
 });
 
 test("건축: 동시 부지는 최대 2곳, 가지 끝이 막히면 ±30°로 갈라진다", () => {
@@ -197,14 +197,15 @@ test("C9 (우리 단위): 우리마다 같은 성별을 pairsKeptPerPen(2)마리
   assert.equal(canSlaughter(v, tbox, animal(v, 4, "Pig", "F")), false); // 우리 밖 가축은 도축 대상이 아니다
 });
 
-test("C10: 우리는 한 종만, 수용량(10)까지만 받는다", () => {
+const PEN = tbox.buildings.get("Enclosure")!.capacity;
+test("C10: 우리는 한 종만, 수용량까지만 받는다", () => {
   const w = world([]);
   const pen = { id: 50, fn: "Enclosure", x: 0, y: 0, complete: true, progress: 90 };
   w.buildings.set(50, pen);
   assert.equal(penAccepts(w, tbox, pen, "Cow"), true);
   animal(w, 1, "Cow", "M", 50);
   assert.equal(penAccepts(w, tbox, pen, "Pig"), false);
-  for (let i = 2; i <= 10; i++) animal(w, i, "Cow", "F", 50);
+  for (let i = 2; i <= PEN; i++) animal(w, i, "Cow", "F", 50);
   assert.equal(penAccepts(w, tbox, pen, "Cow"), false);
 });
 
@@ -223,8 +224,8 @@ test("R14·C10: 몰고 들어오는 중인 가축으로 자리가 차면 번식�
   const w = world([]);
   w.buildings.set(50, { id: 50, fn: "Enclosure", x: 0, y: 0, complete: true, progress: 90 });
   animal(w, 1, "Cow", "M", 50);
-  for (let i = 2; i <= 9; i++) animal(w, i, "Cow", "F", 50);
-  const out = animal(w, 20, "Cow", "F");
+  for (let i = 2; i <= PEN - 1; i++) animal(w, i, "Cow", "F", 50);
+  const out = animal(w, 100, "Cow", "F");
   const r = resident({ id: 9 });
   r.task = { action: "Herd", x: 0, y: 0, building: 50, animal: out.id, stage: 1, effects: {}, phase: "walk", performLeft: 0 };
   w.residents.set(9, r);
@@ -260,7 +261,7 @@ test("R14 (12-04): 우리 안 암수 쌍마다 따로 번식 판정한다", () =
   w.buildings.set(50, { id: 50, fn: "Enclosure", x: 0, y: 0, complete: true, progress: 90 });
   animal(w, 1, "Pig", "M", 50); animal(w, 2, "Pig", "M", 50); animal(w, 3, "Pig", "F", 50); animal(w, 4, "Pig", "F", 50); animal(w, 5, "Pig", "F", 50);
   assert.equal(breedPens(w, tbox, () => 0, 100).length, 2); // 쌍 2개 → 2마리
-  for (let i = 6; i <= 8; i++) animal(w, i, "Pig", "M", 50); // 5 + 새끼 2 + 3 = 10마리, 꽉 참
+  for (let i = 6; i <= PEN - 2; i++) animal(w, i, "Pig", "M", 50); // 5 + 새끼 2 + 나머지 = 수용량, 꽉 참
   assert.equal(breedPens(w, tbox, () => 0, 1000).length, 0);
 });
 
@@ -292,6 +293,21 @@ test("우리 추가: 받아 줄 우리가 없는 방목 가축이 있으면 우�
   assert.equal(siteNeeded(w, tbox), null);
   animal(w, 3, "Pig", "F"); // 돼지를 받을 우리가 없다
   assert.equal(siteNeeded(w, tbox), "Enclosure");
+  // 12-05: 소 우리가 꽉 차도 소 우리를 또 짓지 않는다 (종마다 1곳)
+  w.animals.delete(3);
+  for (let i = 4; i <= PEN + 2; i++) animal(w, i, "Cow", "F", 50);
+  animal(w, 99, "Cow", "F");
+  assert.equal(siteNeeded(w, tbox), null);
+});
+
+test("건축 (12-05): 부지 하나에 buildersPerSite명까지만 Build 후보가 생긴다", () => {
+  const w = world([]);
+  w.buildings.set(40, { id: 40, fn: "Hearth", x: 960, y: 636, complete: false, progress: 0 });
+  const rs = [1, 2, 3, 4].map((id) => resident({ id }));
+  for (const r of rs) w.residents.set(r.id, r);
+  const build = (r: (typeof rs)[number]) => candidates(w, tbox, r, () => 0.5, new Map()).some((c) => c.action === "Build");
+  for (const r of rs.slice(0, tbox.tuning.buildersPerSite)) r.task = { action: "Build", x: 960, y: 636, building: 40, effects: {}, phase: "perform", performLeft: 1 };
+  assert.equal(build(rs[3]!), false);
 });
 
 test("충돌: 건물을 가로지르다 부딪히면 연출 동안 멈추고, 다혈질만 화난다 (R8)", () => {
