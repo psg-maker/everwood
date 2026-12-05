@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { loadTBox, NEED_DIMS, createSim, DT, type Resident } from "../src/index.ts";
 import { utility, riseNeeds, temperature, utilityPolicy } from "../src/agent.ts";
 import { candidates } from "../src/rules.ts";
-import { crowdGrid, inTerritory, placeSite, type World } from "../src/world.ts";
+import { crowdGrid, inTerritory, onRoad, placeSite, type World } from "../src/world.ts";
 import { siteNeeded } from "../src/rules.ts";
 import { breedPens, canSlaughter, deliveryHearth, penAccepts } from "../src/livestock.ts";
 import { seededRng } from "../src/sim.ts";
@@ -382,6 +382,7 @@ test("세월 4×: 연애·출생·성장·수명 사망이 일어나고 인구 �
   const raw = JSON.parse(readFileSync(new URL("../tbox/semantic.json", import.meta.url), "utf8"));
   raw.relationship.affinityPerChat = 0.5;
   raw.birth.chancePerAffinity = 1;
+  raw.lifeTime.adultLifespanSec = 3600; // 12-05 수명 2배(7200)면 20분 안에 4×로도 죽지 않는다. 흐름만 본다
   const sim = createSim({ seed: 1, tbox: loadTBox(raw), screen }); // seed 1: 11분 연애, 12분 출생 (12-04 측정)
   sim.command({ type: "setLifeScale", scale: 3 }); // 허용 밖 값은 무시
   assert.equal(sim.snapshot().lifeScale, 1);
@@ -406,6 +407,9 @@ test("세월 4×: 연애·출생·성장·수명 사망이 일어나고 인구 �
   assert.equal(sim.takeEvents().length, 0); // 읽으면 비운다
 });
 
+// 12-05 빈 집 미리 짓기(adultsPerSpareHome)를 끈 TBox: 건물 수 규칙만 따로 본다
+const noSpare = (() => { const raw = JSON.parse(readFileSync(new URL("../tbox/semantic.json", import.meta.url), "utf8")); raw.tuning.adultsPerSpareHome = 1e9; return loadTBox(raw); })();
+
 test("도축 건물 추가: 성인이 도축 건물 수 × residentsPerButchery를 넘으면 도축 건물 부지", () => {
   const N = tbox.tuning.residentsPerButchery;
   const rs = Array.from({ length: N }, (_, i) => resident({ id: i + 1, sex: i % 2 ? "F" : "M" }));
@@ -414,9 +418,9 @@ test("도축 건물 추가: 성인이 도축 건물 수 × residentsPerButchery�
   for (let i = 0; i < Math.ceil(N / tbox.tuning.residentsPerHearth) + 1; i++) w.buildings.set(40 + i, { id: 40 + i, fn: "Hearth", x: 960 + 20 * i, y: 636, complete: true, progress: 30, stock: 0 });
   w.buildings.set(50, { id: 50, fn: "Enclosure", x: 1056, y: 540, complete: true, progress: 90 });
   w.buildings.set(60, { id: 60, fn: "Butchery", x: 1152, y: 540, complete: true, progress: 60 });
-  assert.equal(siteNeeded(w, tbox), null); // 정확히 N명은 1곳으로 충분
+  assert.equal(siteNeeded(w, noSpare), null); // 정확히 N명은 1곳으로 충분
   w.residents.set(9999, resident({ id: 9999 }));
-  assert.equal(siteNeeded(w, tbox), "Butchery");
+  assert.equal(siteNeeded(w, noSpare), "Butchery");
 });
 
 test("화덕 추가: 성인이 화덕 수 × residentsPerHearth를 넘으면 화덕 부지, 자리가 없으면 다음 필요 건물로 넘어간다", () => {
@@ -426,22 +430,22 @@ test("화덕 추가: 성인이 화덕 수 × residentsPerHearth를 넘으면 화
   w.buildings.set(40, { id: 40, fn: "Hearth", x: 960, y: 636, complete: true, progress: 30, stock: 0 });
   w.buildings.set(50, { id: 50, fn: "Enclosure", x: 1056, y: 540, complete: true, progress: 90 }); // 목축 가지 규칙은 이미 채운 상태
   w.buildings.set(60, { id: 60, fn: "Butchery", x: 1152, y: 540, complete: true, progress: 60 });
-  assert.equal(siteNeeded(w, tbox), null); // 정확히 N명은 화덕 1곳으로 충분
+  assert.equal(siteNeeded(w, noSpare), null); // 정확히 N명은 화덕 1곳으로 충분
   w.residents.set(999, resident({ id: 999, stage: "Baby" }));
-  assert.equal(siteNeeded(w, tbox), null); // 아기는 먹지 않으니 세지 않는다
+  assert.equal(siteNeeded(w, noSpare), null); // 아기는 먹지 않으니 세지 않는다
   w.residents.set(998, resident({ id: 998 }));
-  assert.equal(siteNeeded(w, tbox), "Hearth");
+  assert.equal(siteNeeded(w, noSpare), "Hearth");
   // 화덕 가지에 놓을 자리가 없으면 화덕은 건너뛰고 대기 커플의 집을 짓는다
   const rad = (d: number) => (d * Math.PI) / 180;
   for (const [id, d] of [[41, 120], [42, 60]] as const)
     w.buildings.set(id, { id, fn: "Hearth", x: 960 + 96 * Math.cos(rad(d)), y: 540 + 96 * Math.sin(rad(d)), complete: true, progress: 30, stock: 0 });
   for (let i = 1000; i < 1000 + 2 * N + 1; i++) w.residents.set(i, resident({ id: i }));
   w.buildings.set(61, { id: 61, fn: "Butchery", x: 1248, y: 540, complete: true, progress: 60 }); // 도축 건물 추가 규칙은 채운 상태
-  assert.equal(siteNeeded(w, tbox), "Hearth"); // 12-04: 움막 둘레 세 자리가 차도 기존 화덕에서 아래로 갈라진다
+  assert.equal(siteNeeded(w, noSpare), "Hearth"); // 12-04: 움막 둘레 세 자리가 차도 기존 화덕에서 아래로 갈라진다
   w.screen = { w: 1920, h: 680 }; // 아래쪽 화면이 끝나 화덕 가지에 더 놓을 곳이 없게 만든다
-  assert.equal(siteNeeded(w, tbox), null); // 화덕이 더 필요하지만 놓을 자리가 없다
+  assert.equal(siteNeeded(w, noSpare), null); // 화덕이 더 필요하지만 놓을 자리가 없다
   for (let i = 0; i < 10; i++) chatted(w, tbox, rs[0]!, rs[1]!, () => 0, 0, []);
-  assert.equal(siteNeeded(w, tbox), "Dwelling");
+  assert.equal(siteNeeded(w, noSpare), "Dwelling");
 });
 
 test("고기 배달: 재고가 가장 적은 화덕, 같으면 가까운 화덕으로 간다", () => {
@@ -492,4 +496,25 @@ test("화덕 재고 (12-05): 재고가 hearthStockMax에 닿으면 도축 후보
   assert.equal(slaughter(), true);
   hearth.stock = tbox.tuning.hearthStockMax;
   assert.equal(slaughter(), false);
+});
+
+test("길 (12-05): 완공 건물과 완공된 부모 사이만 길이다", () => {
+  const w = world([]);
+  w.buildings.set(40, { id: 40, fn: "Hearth", x: 960, y: 636, complete: false, progress: 0, parent: 100 });
+  const W = tbox.tuning.roadWidthPx;
+  assert.equal(onRoad(w, W, 960, 590), false); // 짓는 중이면 길이 없다
+  w.buildings.get(40)!.complete = true;
+  assert.equal(onRoad(w, W, 960, 590), true); // 관청(960,540)–화덕(960,636) 사이
+  assert.equal(onRoad(w, W, 960 + W, 590), false); // 길 폭 밖
+});
+
+test("빈 집 미리 짓기 (12-05 A안): 대기 커플이 없어도 어른 adultsPerSpareHome명마다 빈 집 1채", () => {
+  const N = tbox.tuning.adultsPerSpareHome;
+  const w = world(Array.from({ length: N - 1 }, (_, i) => resident({ id: i + 1 })));
+  w.buildings.set(40, { id: 40, fn: "Hearth", x: 960, y: 636, complete: true, progress: 30, stock: 0 });
+  w.buildings.set(50, { id: 50, fn: "Enclosure", x: 1056, y: 540, complete: true, progress: 90 });
+  w.buildings.set(60, { id: 60, fn: "Butchery", x: 1152, y: 540, complete: true, progress: 60 });
+  assert.equal(siteNeeded(w, tbox), null);
+  w.residents.set(999, resident({ id: 999 }));
+  assert.equal(siteNeeded(w, tbox), "Dwelling");
 });

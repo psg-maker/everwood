@@ -117,6 +117,18 @@ function pick(x: number, y: number): Readonly<Resident> | undefined {
   }
 }
 
+// 길 (Core world.roads와 같은 규칙): 완공 건물 ↔ 완공된 부모. shortcut: 흙색 선. 길 그림은 그래픽 3단계에서
+function drawRoads() {
+  const bs = sim.snapshot().buildings;
+  ctx.strokeStyle = "#b08a5a"; ctx.lineWidth = tbox.tuning.roadWidthPx; ctx.lineCap = "round";
+  ctx.beginPath();
+  for (const b of bs.values()) {
+    const p = b.parent === undefined ? undefined : bs.get(b.parent);
+    if (b.complete && p?.complete) { ctx.moveTo(p.x, p.y); ctx.lineTo(b.x, b.y); }
+  }
+  ctx.stroke();
+}
+
 function drawBuilding(b: Readonly<Building>, t: number) {
   // shortcut: 건물 외형(복셀 렌더링, 3.8절)이 나오기 전 임시 도형. 기준 = 건물 좌표(중심)
   const { x, y } = b;
@@ -237,6 +249,7 @@ function loop(now: number) {
   ctx.clearRect(0, 0, stage.width, stage.height);
   const t = sim.snapshot().time;
   takeEvents(t);
+  drawRoads();
   for (const b of sim.snapshot().buildings.values()) drawBuilding(b, t);
   drawGraves(t);
   for (const a of sim.snapshot().animals.values()) drawAnimal(a, t); // shortcut: 주민과 y 정렬을 합치지 않았다. 가축이 늘 주민 뒤에 그려진다

@@ -164,7 +164,9 @@ export function siteNeeded(w: World, tbox: TBox): string | null {
   // 빈 집(부지 포함) 수가 동거 대기 커플 수보다 적으면 집 부지 (U8). 집 수 상한 maxDwellings
   const lived = new Set([...w.residents.values()].map((r) => r.home));
   const emptyHomes = bs.filter((b) => b.fn === "Dwelling" && !lived.has(b.id)).length;
-  if (emptyHomes < waitingCouples(w).length && count("Dwelling") < tbox.population.maxDwellings) needs.push("Dwelling");
+  // 12-05 (A안): 연애를 기다리지 않고 어른 adultsPerSpareHome명마다 빈 집 1채를 미리 지어 둔다
+  const spare = Math.floor(adults / tbox.tuning.adultsPerSpareHome);
+  if (emptyHomes < waitingCouples(w).length + spare && count("Dwelling") < tbox.population.maxDwellings) needs.push("Dwelling");
   return needs.find((fn) => placeSite(w, tbox, fn)) ?? null;
 }
 

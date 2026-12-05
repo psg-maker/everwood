@@ -26,6 +26,9 @@
     "buildersPerSite": 3,
     "personalSpacePx": 12,
     "hearthStockMax": 40,
+    "roadWidthPx": 8,
+    "roadSpeedMul": 1.25,
+    "adultsPerSpareHome": 20,
     "eatMinAppetite": 0.7,
     "residentsPerHearth": 50,
     "residentsPerButchery": 100,
@@ -151,7 +154,7 @@
   },
   "lifeTime": {
     "scaleOptions": [1, 2, 4],
-    "adultLifespanSec": 3600,
+    "adultLifespanSec": 7200,
     "lifespanJitter": 0.2,
     "_note": "12-04 결정. 세월 배속은 성장·수명·자동 생성(주민·가축)·번식·출생 타이머에만 곱한다. 걷기·애니메이션·욕구·친밀도·건축은 항상 1×. 굶주림 사망 없음"
   },

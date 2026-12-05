@@ -4,7 +4,7 @@ import { applyEffects, riseNeeds, temperature, utility, utilityPolicy, type Deci
 import { candidates, siteNeeded, type Candidate } from "./rules.ts";
 import { breedPens, canSlaughter, deliveryHearth, spawnAnimal, stepAnimals } from "./livestock.ts";
 import { breakUp, breakupCheck, chatted, decayAffinity, greetCheck, moveIn, waitingCouples } from "./social.ts";
-import { clampToScreen, crowdGrid, separate, dist, placeSite, territoryPoint, type Animal, type Building, type Relationship, type Resident, type Rng, type SimEvent, type Task, type World } from "./world.ts";
+import { clampToScreen, crowdGrid, onRoad, separate, dist, placeSite, territoryPoint, type Animal, type Building, type Relationship, type Resident, type Rng, type SimEvent, type Task, type World } from "./world.ts";
 
 export const DT = 1 / 30; // 고정 틱 (HLD 4절). 그래서 step()은 dt 인자를 받지 않는다
 
@@ -323,7 +323,7 @@ export function createSim(opts: SimOptions) {
         task.x = a.x; task.y = a.y; reach = T.reachPx; // 움직이는 가축을 따라간다
       }
       const d = dist(r.x, r.y, task.x, task.y);
-      const stepPx = T.walkSpeedPxPerSec * DT;
+      const stepPx = T.walkSpeedPxPerSec * DT * (onRoad(w, T.roadWidthPx, r.x, r.y) ? T.roadSpeedMul : 1); // 길 위는 빠르다 (12-05)
       if (d - reach <= stepPx) {
         moved = Math.max(d - reach, 0);
         // 고정점이면 목적지에 정확히 둔다. 비율로 계산하면 화면 끝(x=0) 목적지에서 -1e-16이 나와 화면 밖이 됐다 (Runner 12-04)

@@ -136,6 +136,24 @@ export function crowdGrid(w: World, cell: number): Map<number, number> {
   return g;
 }
 
+// 길 (12-05): 관청에서 뻗는 마인드맵 연결. 완공 건물과 완공된 부모 사이가 길이다. 집은 부모(관청·이웃 집) 곁에 지어지므로 늘 길가에 있다
+export function roads(w: World): [Building, Building][] {
+  const out: [Building, Building][] = [];
+  for (const b of w.buildings.values()) {
+    const p = b.parent === undefined ? undefined : w.buildings.get(b.parent);
+    if (b.complete && p?.complete) out.push([p, b]);
+  }
+  return out;
+}
+export function onRoad(w: World, width: number, x: number, y: number): boolean {
+  for (const [a, b] of roads(w)) {
+    const vx = b.x - a.x, vy = b.y - a.y, len2 = vx * vx + vy * vy;
+    const t = len2 ? Math.min(1, Math.max(0, ((x - a.x) * vx + (y - a.y) * vy) / len2)) : 0;
+    if (dist(x, y, a.x + t * vx, a.y + t * vy) <= width / 2) return true;
+  }
+  return false;
+}
+
 // 12-05: 서 있는 주민끼리 겹치지 않게 민다. 건물 행동은 건물 중심 한 점에 도착해 여럿이 포개졌다.
 // 가까운 쌍마다 겹친 만큼 반씩 벌린다. 걷는 중인 주민은 지나쳐 가도 되므로 밀지 않는다. 격자로 이웃 칸만 본다 (O(n))
 export function separate(w: World, space: number): void {
