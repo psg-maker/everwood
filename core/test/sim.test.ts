@@ -466,3 +466,30 @@ test("먹기 기준: 식욕이 eatMinAppetite 미만이면 재고가 있어도 E
   r.needs[A] = tbox.tuning.eatMinAppetite;
   assert.equal(eat(), true);
 });
+
+test("겹침 (12-05): 걷지 않는 주민끼리는 personalSpacePx 안으로 포개지지 않는다", () => {
+  const sim = createSim({ seed: 42, tbox, screen });
+  let worst = Infinity;
+  for (let i = 0; i < 10 * 60 * 30; i++) {
+    sim.step();
+    if (i % 300) continue;
+    const still = [...sim.snapshot().residents.values()].filter((r) => !r.held && r.task?.phase !== "walk");
+    for (const a of still) for (const b of still) if (a.id < b.id) worst = Math.min(worst, Math.hypot(a.x - b.x, a.y - b.y));
+  }
+  assert.ok(worst >= tbox.tuning.personalSpacePx * 0.5, `가장 가까운 두 주민 ${worst.toFixed(1)}px`);
+});
+
+test("화덕 재고 (12-05): 재고가 hearthStockMax에 닿으면 도축 후보가 없다", () => {
+  const w = world([]);
+  const hearth = { id: 40, fn: "Hearth", x: 960, y: 636, complete: true, progress: 30, stock: 0 };
+  w.buildings.set(40, hearth);
+  w.buildings.set(50, { id: 50, fn: "Enclosure", x: 1056, y: 540, complete: true, progress: 90 });
+  w.buildings.set(60, { id: 60, fn: "Butchery", x: 1152, y: 540, complete: true, progress: 60 });
+  for (let i = 1; i <= 6; i++) animal(w, i, "Cow", i % 2 ? "M" : "F", 50);
+  const r = resident({ id: 9 });
+  w.residents.set(9, r);
+  const slaughter = () => candidates(w, tbox, r, () => 0.5, new Map()).some((c) => c.action === "Slaughter");
+  assert.equal(slaughter(), true);
+  hearth.stock = tbox.tuning.hearthStockMax;
+  assert.equal(slaughter(), false);
+});

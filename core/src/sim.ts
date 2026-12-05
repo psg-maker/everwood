@@ -4,7 +4,7 @@ import { applyEffects, riseNeeds, temperature, utility, utilityPolicy, type Deci
 import { candidates, siteNeeded, type Candidate } from "./rules.ts";
 import { breedPens, canSlaughter, deliveryHearth, spawnAnimal, stepAnimals } from "./livestock.ts";
 import { breakUp, breakupCheck, chatted, decayAffinity, greetCheck, moveIn, waitingCouples } from "./social.ts";
-import { clampToScreen, crowdGrid, dist, placeSite, territoryPoint, type Animal, type Building, type Relationship, type Resident, type Rng, type SimEvent, type Task, type World } from "./world.ts";
+import { clampToScreen, crowdGrid, separate, dist, placeSite, territoryPoint, type Animal, type Building, type Relationship, type Resident, type Rng, type SimEvent, type Task, type World } from "./world.ts";
 
 export const DT = 1 / 30; // 고정 틱 (HLD 4절). 그래서 step()은 dt 인자를 받지 않는다
 
@@ -390,6 +390,7 @@ export function createSim(opts: SimOptions) {
       periodic();
       const crowd = crowdGrid(w, T.crowdCellPx);
       for (const r of w.residents.values()) stepResident(r, crowd);
+      separate(w, T.personalSpacePx);
       stepAnimals(w, tbox, rng, time, DT);
     },
     snapshot(): Snapshot {

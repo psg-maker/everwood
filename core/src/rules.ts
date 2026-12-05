@@ -58,7 +58,12 @@ function herdTarget(w: World, tbox: TBox, r: Resident, pen: Building): { x: numb
 
 // Slaughter: 화덕이 있고, C9(우리마다 번식 쌍 남기기)를 지키며 잡을 수 있는 우리 안 가축이 있을 때. 먼저 그 우리로 간다
 function slaughterTarget(w: World, tbox: TBox): { x: number; y: number; animal: number } | null {
-  if (![...w.buildings.values()].some((b) => b.fn === "Hearth" && b.complete)) return null;
+  const hearths = [...w.buildings.values()].filter((b) => b.fn === "Hearth" && b.complete);
+  if (!hearths.length) return null;
+  // 12-05: 화덕 재고 상한. 없으면 4×에서 855인분까지 쌓였다. 도축하러 가는 중인 고기까지 센다
+  let meat = hearths.reduce((n, b) => n + (b.stock ?? 0), 0);
+  for (const r of w.residents.values()) if (r.task?.action === "Slaughter") meat += tbox.livestock.meatYield;
+  if (meat + tbox.livestock.meatYield > hearths.length * tbox.tuning.hearthStockMax) return null;
   const taken = claimed(w);
   for (const a of w.animals.values()) {
     if (a.pen === undefined || a.ledBy !== undefined || taken.has(a.id) || !canSlaughter(w, tbox, a)) continue;

@@ -136,6 +136,28 @@ export function crowdGrid(w: World, cell: number): Map<number, number> {
   return g;
 }
 
+// 12-05: 서 있는 주민끼리 겹치지 않게 민다. 건물 행동은 건물 중심 한 점에 도착해 여럿이 포개졌다.
+// 가까운 쌍마다 겹친 만큼 반씩 벌린다. 걷는 중인 주민은 지나쳐 가도 되므로 밀지 않는다. 격자로 이웃 칸만 본다 (O(n))
+export function separate(w: World, space: number): void {
+  const still = [...w.residents.values()].filter((r) => !r.held && r.task?.phase !== "walk");
+  const grid = new Map<number, Resident[]>();
+  for (const r of still) { const k = cellKey(r.x, r.y, space); (grid.get(k) ?? grid.set(k, []).get(k)!).push(r); }
+  for (const a of still) {
+    const cx = Math.floor(a.x / space), cy = Math.floor(a.y / space);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      for (const b of grid.get((cy + dy) * 100000 + cx + dx) ?? []) {
+        if (b.id <= a.id) continue;
+        let d = dist(a.x, a.y, b.x, b.y), ux = (a.x - b.x) / d, uy = (a.y - b.y) / d;
+        if (d >= space) continue;
+        if (d === 0) { const t = (a.id * 2.399963) % (Math.PI * 2); ux = Math.cos(t); uy = Math.sin(t); d = 0; } // 정확히 포개지면 id로 방향을 정한다 (결정적)
+        const push = (space - d) / 2;
+        Object.assign(a, clampToScreen(w, a.x + ux * push, a.y + uy * push));
+        Object.assign(b, clampToScreen(w, b.x - ux * push, b.y - uy * push));
+      }
+    }
+  }
+}
+
 // 마인드맵 배치 (U8): 새 부지는 자기 가지의 끝(가장 최근 건물)에서 가지 방향으로 간격만큼 떨어진 곳.
 // 막히면 ±30°로 갈라지고, 그래도 막히면 같은 가지의 다른 건물에서 갈라진다. 영역 안 · 화면 안 · 다른 건물과 간격 이상이어야 한다. 놓을 곳이 없으면 null (다음 판정 때 다시)
 export function placeSite(w: World, tbox: TBox, fn: string): { x: number; y: number; parent: number } | null {

@@ -24,6 +24,8 @@
     "housingSpacingPx": 40,
     "maxConcurrentSites": 2,
     "buildersPerSite": 3,
+    "personalSpacePx": 12,
+    "hearthStockMax": 40,
     "eatMinAppetite": 0.7,
     "residentsPerHearth": 50,
     "residentsPerButchery": 100,
