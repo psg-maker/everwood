@@ -126,13 +126,33 @@ html, body {
   height: 100vh; 
 }
 
-#hud { 
-  position: fixed; 
-  top: 8px; 
-  left: 8px; 
-  color: #0f0; 
-  background: #000a; 
-  font: 12px monospace; 
-  padding: 4px;
-  white-space: pre;
+/* 상태창 (12-06): 화면 오른쪽 가운데. 정식 위치·디자인은 U10/U11 */
+#hud {
+  position: fixed;
+  right: 24px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 340px;
+  color: #f3e6c8;
+  background: #3b2a1ee6;
+  border: 3px solid #1e140d;
+  box-shadow: inset 0 0 0 2px #8a6a44, 4px 4px 0 #0006;
+  font: 12px/1.6 monospace;
+  padding: 10px 12px;
 }
+#hud[hidden] { display: none; }
+.hud-title { font-weight: bold; font-size: 13px; border-bottom: 2px solid #8a6a44; padding-bottom: 4px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+#hud-text { margin: 0; white-space: pre-wrap; font: inherit; }
+.hud-buttons { display: flex; gap: 8px; margin-top: 8px; }
+#hud button {
+  font: 12px monospace;
+  color: #2a1c10;
+  background: #e8c98a;
+  border: 2px solid #1e140d;
+  box-shadow: inset -2px -2px 0 #b8935a;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+#hud button:active { box-shadow: inset 2px 2px 0 #b8935a; }
+#hud button:disabled { opacity: 0.5; cursor: default; }
+#hud #hud-close { padding: 0 6px; line-height: 16px; }

@@ -1,6 +1,6 @@
 // 하드 제약(C*)과 행동 후보 생성 (HLD 3절 rules). "해도 되는가"만 정한다. "얼마나 하고 싶은가"는 agent.
 import { NEED_DIMS, type NeedMap, type TBox } from "./ontology/tbox.ts";
-import { cellKey, dist, inTerritory, placeSite, territoryPoint, type Building, type Rng, type World, type Resident } from "./world.ts";
+import { cellKey, dist, inTerritory, placeSite, territoryPoint, type Building, type Rng, type World, type Resident, type Animal } from "./world.ts";
 import { canSlaughter, penAccepts, penAnimals } from "./livestock.ts";
 import { relOf, waitingCouples } from "./social.ts";
 
@@ -45,12 +45,11 @@ const claimed = (w: World) => {
 };
 
 // Herd: 이 우리가 받을 수 있는 방목 가축 중 가장 가까운 것에게 간다 (C10)
-function herdTarget(w: World, tbox: TBox, r: Resident, pen: Building): { x: number; y: number; animal: number } | null {
-  const taken = claimed(w);
+function herdTarget(w: World, tbox: TBox, r: Resident, pen: Building, taken: Set<number>, loose: Animal[]): { x: number; y: number; animal: number } | null {
   let best: { x: number; y: number; animal: number } | null = null, bd = Infinity;
   const accepts = new Map<string, boolean>(); // 받는지는 종에만 달렸다. 가축마다 다시 세면 방목 가축이 많을 때 틱 시간이 두 배가 됐다 (12-05)
-  for (const a of w.animals.values()) {
-    if (a.pen !== undefined || a.ledBy !== undefined || taken.has(a.id)) continue;
+  for (const a of loose) {
+    if (a.pen !== undefined || a.ledBy !== undefined || taken.has(a.id)) continue; // 틱 중에 우리에 들어간 가축도 거른다
     if (!accepts.has(a.species)) accepts.set(a.species, penAccepts(w, tbox, pen, a.species));
     if (!accepts.get(a.species)) continue;
     const d = dist(r.x, r.y, a.x, a.y);
@@ -60,14 +59,13 @@ function herdTarget(w: World, tbox: TBox, r: Resident, pen: Building): { x: numb
 }
 
 // Slaughter: 화덕이 있고, C9(우리마다 번식 쌍 남기기)를 지키며 잡을 수 있는 우리 안 가축이 있을 때. 먼저 그 우리로 간다
-function slaughterTarget(w: World, tbox: TBox): { x: number; y: number; animal: number } | null {
+function slaughterTarget(w: World, tbox: TBox, taken: Set<number>): { x: number; y: number; animal: number } | null {
   const hearths = [...w.buildings.values()].filter((b) => b.fn === "Hearth" && b.complete);
   if (!hearths.length) return null;
   // 12-05: 화덕 재고 상한. 없으면 4×에서 855인분까지 쌓였다. 도축하러 가는 중인 고기까지 센다
   let meat = hearths.reduce((n, b) => n + (b.stock ?? 0), 0);
   for (const r of w.residents.values()) if (r.task?.action === "Slaughter") meat += tbox.livestock.meatYield;
   if (meat + tbox.livestock.meatYield > hearths.length * tbox.tuning.hearthStockMax) return null;
-  const taken = claimed(w);
   for (const a of w.animals.values()) {
     if (a.pen === undefined || a.ledBy !== undefined || taken.has(a.id) || !canSlaughter(w, tbox, a)) continue;
     const pen = w.buildings.get(a.pen)!;
@@ -85,7 +83,10 @@ function occupancy(w: World): Map<number, number> {
   return m;
 }
 
-export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: Map<number, number>): Candidate[] {
+// 한 틱 안에서 주민마다 다시 세지 않게 나눠 쓰는 값. 누가 새 행동을 고르면 sim이 비운다 (12-06: 인구 300에서 candidates가 틱 시간의 41%)
+export type TickCache = { occ?: Map<number, number>; taken?: Set<number>; adults?: Resident[]; loose?: Animal[] };
+
+export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: Map<number, number>, cache: TickCache = {}): Candidate[] {
   if (r.held) return []; // C1
   const out: Candidate[] = [];
   const { crowdCellPx, crowdMax } = tbox.tuning;
@@ -93,7 +94,8 @@ export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: M
   const pointOk = (x: number, y: number) => inTerritory(w, tbox, x, y) && (crowd.get(cellKey(x, y, crowdCellPx)) ?? 0) < crowdMax;
 
   // C5: 들리거나 충돌 연출 중인 주민은 상대 불가. C14: 아기는 대화·곁에 머물기 대상이 아니다
-  const others = [...w.residents.values()].filter((o) => o.id !== r.id && o.stage === "Adult" && !o.held && w.time >= o.stunnedUntil);
+  cache.adults ??= [...w.residents.values()].filter((o) => o.stage === "Adult" && !o.held);
+  const others = cache.adults.filter((o) => o.id !== r.id && w.time >= o.stunnedUntil);
   for (const a of tbox.actions.values()) {
     if (a.needsBuilding || !a.effects) continue; // Idle은 agent가 따로 다룬다
     let p: { x: number; y: number; target?: number } | null = null;
@@ -118,7 +120,9 @@ export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: M
     if (p && pointOk(p.x, p.y)) out.push({ action: a.id, x: p.x, y: p.y, effects: a.effects, targetResident: p.target });
   }
 
-  const occ = occupancy(w);
+  const occ = (cache.occ ??= occupancy(w));
+  const taken = (cache.taken ??= claimed(w));
+  const loose = (cache.loose ??= [...w.animals.values()].filter((a) => a.pen === undefined)); // 방목 가축만. 대부분은 우리 안에 있다
   for (const b of w.buildings.values()) {
     const fn = tbox.buildings.get(b.fn)!;
     const cap = b.complete ? fn.capacity : Math.min(fn.capacity, tbox.tuning.buildersPerSite); // 12-05: 부지에 너무 많이 달라붙었다
@@ -133,7 +137,7 @@ export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: M
     }
     for (const [act, eff] of Object.entries(fn.affords)) {
       if (act === "Herd" || act === "Slaughter") {
-        const t = act === "Herd" ? herdTarget(w, tbox, r, b) : slaughterTarget(w, tbox);
+        const t = act === "Herd" ? herdTarget(w, tbox, r, b, taken, loose) : slaughterTarget(w, tbox, taken);
         if (t) out.push({ action: act, x: t.x, y: t.y, effects: eff, building: b.id, animal: t.animal });
       } else if (buildingActionAllowed[act]?.(w, r, b.id, tbox)) {
         const bonus = act === "GoHomeTogether" && w.time < r.invitedUntil ? tbox.relationship.inviteBonus : undefined;

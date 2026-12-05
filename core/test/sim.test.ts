@@ -534,3 +534,12 @@ test("우리 간격 (12-05): 우리끼리는 울타리 끝 사이를 buildingMar
   assert.ok(pens.length >= 3, `우리 ${pens.length}곳만 놓임`);
   for (const a of pens) for (const b of pens) if (a.id < b.id) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= need - 0.5);
 });
+
+test("상태창 소환: 주민은 바로 1명 늘고, 가축은 완공된 우리가 없으면 무시한다", () => {
+  const sim = createSim({ seed: 1, tbox, screen, spawnResidents: false });
+  const n = sim.snapshot().residents.size;
+  sim.command({ type: "summonResident" });
+  assert.equal(sim.snapshot().residents.size, n + 1);
+  sim.command({ type: "summonAnimal" });
+  assert.equal(sim.snapshot().animals.size, 0); // 시작할 때는 우리가 없다
+});

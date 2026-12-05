@@ -272,12 +272,13 @@ function loop(now: number) {
     const nb = (fn: string) => bs.filter((b) => b.fn === fn).length;
     const babies = rs.filter((r) => r.stage === "Baby").length;
     counts.delete("Baby");
-    document.querySelector("#hud")!.textContent = [
+    hudText.textContent = [
       `인구 ${rs.length} (어른 ${rs.length - babies} · 아기 ${babies}) · 커플 ${[...s.relations.values()].filter((x) => x.kind === "Romance").length}`,
       `집 ${nb("Dwelling")} · 우리 ${nb("Enclosure")} · 가축 ${s.animals.size} · 고기 ${bs.reduce((n, b) => n + (b.stock ?? 0), 0)}`,
       `하는 일: ${[...counts].map(([k, v]) => `${k} ${v}`).join(" · ")}`,
       `fps ${fps.toFixed(1)} · p95 ${p95.toFixed(1)}ms · 통과 ${passThrough ? "ON" : "OFF"}`,
     ].join("\n");
+    summonAnimalBtn.disabled = !bs.some((b) => b.fn === "Enclosure") || s.animals.size >= tbox.livestock.maxTotal;
     gaps.length = 0;
     lastReport = now;
   }
@@ -298,7 +299,8 @@ async function startClickThrough() {
   // shortcut: 창 위치·배율을 시작 시 한 번만 읽음. 창 이동·DPI 변경은 다중 모니터 검증 때
   setInterval(async () => {
     const c = await cursorPosition();
-    const hit = held || pick((c.x - origin.x) / scale, (c.y - origin.y) / scale) !== undefined;
+    const x = (c.x - origin.x) / scale, y = (c.y - origin.y) / scale;
+    const hit = held || pick(x, y) !== undefined || overHud(x, y);
     if (hit === passThrough) {
       passThrough = !hit;
       await win.setIgnoreCursorEvents(passThrough);
@@ -310,8 +312,21 @@ if (inTauri) startClickThrough();
 // 트레이 메뉴 (lib.rs): 상태창 보기/숨기기
 // shortcut: 창을 닫았다 열면 시뮬레이션과 함께 표시 상태도 처음으로 돌아간다. 설정 저장은 MVP에서
 if (inTauri) listen<string>("tray", ({ payload }) => {
-  if (payload === "status") document.querySelector<HTMLElement>("#hud")!.hidden = !document.querySelector<HTMLElement>("#hud")!.hidden;
+  if (payload === "status") hud.hidden = !hud.hidden;
 });
+
+// 상태창 (12-06): 소환 버튼은 command로만 보낸다. 패널 위에서는 클릭 통과를 끈다
+const hud = document.querySelector<HTMLElement>("#hud")!;
+const hudText = document.querySelector<HTMLElement>("#hud-text")!;
+const summonAnimalBtn = document.querySelector<HTMLButtonElement>("#summon-animal")!;
+function overHud(x: number, y: number): boolean {
+  if (hud.hidden) return false;
+  const b = hud.getBoundingClientRect();
+  return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+}
+document.querySelector("#summon-resident")!.addEventListener("click", () => sim.command({ type: "summonResident" }));
+summonAnimalBtn.addEventListener("click", () => sim.command({ type: "summonAnimal" }));
+document.querySelector("#hud-close")!.addEventListener("click", () => { hud.hidden = true; });
 
 // 드래그 → command pick / moveTo / drop (HLD 3절). 잡은 지점과 발 위치의 차이를 유지해 잡는 순간 튀지 않게 한다
 let grabDX = 0, grabDY = 0;

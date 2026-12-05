@@ -1,7 +1,7 @@
 // 시계·시드 RNG·경계 함수 (HLD 3절 sim, 4절 루프, 6절 인터페이스)
 import { NEED_DIMS, type TBox } from "./ontology/tbox.ts";
 import { applyEffects, riseNeeds, temperature, utility, utilityPolicy, type DecisionPolicy } from "./agent.ts";
-import { candidates, siteNeeded, type Candidate } from "./rules.ts";
+import { candidates, siteNeeded, type Candidate, type TickCache } from "./rules.ts";
 import { breedPens, canSlaughter, deliveryHearth, spawnAnimal, stepAnimals } from "./livestock.ts";
 import { breakUp, breakupCheck, chatted, decayAffinity, greetCheck, moveIn, waitingCouples } from "./social.ts";
 import { clampToScreen, crowdGrid, onRoad, roads, separate, dist, placeSite, territoryPoint, type Animal, type Building, type Relationship, type Resident, type Rng, type SimEvent, type Task, type World } from "./world.ts";
@@ -24,7 +24,9 @@ export type Command =
   | { type: "pick"; id: number }
   | { type: "moveTo"; x: number; y: number }
   | { type: "drop" }
-  | { type: "breakup"; id: number }; // 상태창 "헤어지게 하기" (3.7 이별, 유저 원인)
+  | { type: "breakup"; id: number } // 상태창 "헤어지게 하기" (3.7 이별, 유저 원인)
+  | { type: "summonResident" } // 상태창 수동 소환 (FR-04). 인구 상한·성비 규칙은 자동 생성과 같다
+  | { type: "summonAnimal" }; // 상태창 가축 소환. 완공된 우리가 없거나 상한이면 무시
 
 export interface Snapshot {
   time: number;
@@ -127,6 +129,7 @@ export function createSim(opts: SimOptions) {
     const ok = cands.map((c) => ({ c, u: utility(tbox, w, r, c, false) })).filter((x) => x.u >= T.idleScore);
     if (!ok.length) { r.task = idle(r); return; }
     r.task = taskFrom(ok[policy.choose(ok.map((x) => x.u), temperature(tbox, r), rng)]!.c);
+    cache = {}; // 점유·예약이 바뀌었다
     // 공동 행동 (3.7 출생): 함께 귀가를 고르면 연인에게 초대를 보내 상대의 귀가 점수를 올린다
     if (r.task.action === "GoHomeTogether" && r.partner !== undefined) {
       const o = w.residents.get(r.partner);
@@ -212,7 +215,8 @@ export function createSim(opts: SimOptions) {
     const R = T.footprintPx;
     for (const b of w.buildings.values()) {
       if (!b.complete || b.id === target) continue;
-      if (dist(px, py, b.x, b.y) <= R || dist(r.x, r.y, b.x, b.y) > R) continue; // 이번 틱에 원 안으로 들어선 경우만
+      const dx = r.x - b.x, dy = r.y - b.y;
+      if (dx * dx + dy * dy > R * R || dist(px, py, b.x, b.y) <= R) continue; // 이번 틱에 원 안으로 들어선 경우만. 먼저 제곱 거리로 거른다
       if (rng() >= T.buildingBumpChance) continue;
       // 하던 일은 지우지 않는다: 연출이 끝나면 이어 간다. 지우면 나르던 고기·데려가던 가축을 잃어 굶주림이 5% → 19%로 올랐다
       r.stunnedUntil = time + T.stunnedSec;
@@ -286,18 +290,19 @@ export function createSim(opts: SimOptions) {
   }
 
   let segs: ReturnType<typeof roads> = [];
+  let cache: TickCache = {};
   function stepResident(r: Resident, crowd: Map<number, number>): void {
     if (r.stage === "Baby") { if (!r.held) stepBaby(r); return; } // 들린 아기는 커서를 따른다 (C1)
     // 강제 상태(들림·놓임·충돌)와 연인 인사 동안은 멈춘다. 하던 일은 그대로 두고 끝나면 이어 간다
     if (r.held || time < r.droppedUntil || time < r.stunnedUntil || time < r.greetUntil) { riseNeeds(tbox, r, DT, 0); return; }
     if (r.emotion && time >= r.emotion.until) r.emotion = null;
-    if (!r.task) choose(r, candidates(w, tbox, r, rng, crowd));
+    if (!r.task) choose(r, candidates(w, tbox, r, rng, crowd, cache));
     else if (time >= r.nextEvalAt) {
       do r.nextEvalAt += T.reevaluateSec; while (r.nextEvalAt <= time); // 들려 있던 동안 밀린 판정은 한 번으로 친다
       // 2초 끼어들기: 다른 후보가 '현재 U + 유지 보너스'를 넘을 때만 중단하고 새로 뽑는다.
       // Idle은 2초 뒤 스스로 끝나고, 가축을 데려가거나 고기를 나르는 중(stage ≥ 1)에는 끼어들지 않는다
       if (r.task.action !== "Idle" && !((r.task.stage ?? 0) >= 1)) {
-        const cands = candidates(w, tbox, r, rng, crowd);
+        const cands = candidates(w, tbox, r, rng, crowd, cache);
         const cur = utility(tbox, w, r, r.task, true);
         // 판정에서 빼는 후보: 현재와 같은 행동(목적지만 다름)과 무작위 목적지 행동(Wander·Explore).
         // 둘 다 점수 차이가 '더 하고 싶어서'가 아니라 목적지를 새로 뽑은 우연에서 나와 떨림을 만든다 (Headless 12-04)
@@ -389,6 +394,7 @@ export function createSim(opts: SimOptions) {
       periodic();
       const crowd = crowdGrid(w, T.crowdCellPx);
       segs = roads(w);
+      cache = {};
       for (const r of w.residents.values()) stepResident(r, crowd);
       separate(w, T.personalSpacePx);
       for (const r of w.residents.values()) if (!r.held) Object.assign(r, clampToScreen(w, r.x, r.y)); // 안전장치: 어떤 이유로든 화면 밖이면 되돌린다 (12-05)
@@ -414,6 +420,10 @@ export function createSim(opts: SimOptions) {
       } else if (cmd.type === "breakup") {
         const a = w.residents.get(cmd.id), b = a?.partner !== undefined ? w.residents.get(a.partner) : undefined;
         if (a && b) breakUp(w, tbox, a, b, "User", rng, time, events);
+      } else if (cmd.type === "summonResident") {
+        spawnResident();
+      } else if (cmd.type === "summonAnimal") {
+        spawnAnimal(w, tbox, rng, life);
       } else if (cmd.type === "moveTo") {
         const r = heldId !== undefined ? w.residents.get(heldId) : undefined;
         if (r) Object.assign(r, clampToScreen(w, cmd.x, cmd.y));
