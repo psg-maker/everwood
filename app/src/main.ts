@@ -162,12 +162,12 @@ function drawAnimal(a: Readonly<Animal>, t: number) {
   ctx.fillStyle = k.spot; ctx.fillRect(x + k.w - 5, y + (a.state === "graze" ? 5 : 0) + lowered, 5, 5); // 머리. 풀 뜯을 때 내린다
   if (a.state !== "rest") { ctx.fillStyle = "#3a2a22"; ctx.fillRect(x + 2, y + k.h - 2, 2, 2); ctx.fillRect(x + k.w - 5, y + k.h - 2, 2, 2); }
 }
-// shortcut: 아기 그림(3차, 크기 미정) 전 임시 도형 8×10. 기준 = 발 중앙, 셔츠는 성격색
+// 아기: resident_baby_{sprite}.png, 10×12 프레임 6칸 = idle 2 + walk 4 (docs/sprites/codex_v3/baby.ps1). 기준 = 발 중앙
 function drawBaby(r: Readonly<Resident>, x: number, y: number, t: number) {
-  const bob = Math.floor(t * 4 + hash(r.id, 0) * 2) % 2;
-  const bx = Math.round(x) - 3, by = Math.round(y) - 10 - bob;
-  ctx.fillStyle = personalities[r.personality]!.shirt[0]!; ctx.fillRect(bx, by + 5, 6, 5);
-  ctx.fillStyle = "#f0c8a0"; ctx.fillRect(bx + 1, by, 4, 5);
+  const img = images.get(`baby_${personalities[r.personality]!.sprite}`)!;
+  const walking = walkClocks.get(r)?.walking;
+  const frame = walking ? 2 + (Math.floor(t * 6 + hash(r.id, 0) * 4) % 4) : Math.floor(t * 2 + hash(r.id, 0) * 2) % 2;
+  ctx.drawImage(img, frame * 10, 0, 10, 12, Math.round(x) - 5, Math.round(y) - 12, 10, 12);
 }
 
 // 일회성 연출 (takeEvents). 연애 시작 = 두 주민 사이 큰 하트, 이별 = 깨진 하트, 출생 = 아기 위 작은 하트, 모두 2초 떠오르기

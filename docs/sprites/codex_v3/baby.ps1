@@ -45,6 +45,10 @@ function Save-BabyAssets($adults) {
     $red = New-BabySheet $wardrobe.HotTempered.shirt
     Save $blue 'B/baby_blue'
     Save $red 'B/baby_red'
+    # app: all 6 personalities, read as resident_baby_{sprite}.png
+    foreach ($p in $wardrobe.PSObject.Properties) {
+        Save (New-BabySheet $p.Value.shirt) "../../../app/src/assets/residents/resident_baby_$($p.Value.sprite)"
+    }
 
     $idle = [Drawing.Rectangle]::new(0, 0, 10, 12)
     $blueIdle = $blue.Clone($idle, $blue.PixelFormat)
