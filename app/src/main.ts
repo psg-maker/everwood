@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 // view (HLD 3절): Core 스냅샷을 읽어 그리기만 한다. 상태 변경은 command로만 보낸다.
 import { getCurrentWindow, cursorPosition } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import { createSim, loadTBox, DT, type Animal, type Building, type Resident } from "@everwood/core";
 import semantic from "@everwood/core/tbox/semantic.json";
 import presentation from "@everwood/core/tbox/presentation.json";
@@ -257,10 +258,18 @@ function loop(now: number) {
       const k = r.stage === "Baby" ? "Baby" : r.held ? "Held" : r.task ? r.task.action + (r.task.phase === "walk" ? "→" : "") : "-";
       counts.set(k, (counts.get(k) ?? 0) + 1);
     }
-    document.querySelector("#hud")!.textContent =
-      `fps ${fps.toFixed(1)} | p95 ${p95.toFixed(1)}ms | 통과 ${passThrough ? "ON" : "OFF"} | ` +
-      `커플 ${[...sim.snapshot().relations.values()].filter((x) => x.kind === "Romance").length} | ` +
-      [...counts].map(([k, v]) => `${k} ${v}`).join(" · ");
+    // shortcut: 임시 상태 패널(숫자만). 정식 상태창·위치는 U11 결정 후
+    const s = sim.snapshot(), rs = [...s.residents.values()], bs = [...s.buildings.values()].filter((b) => b.complete);
+    const nb = (fn: string) => bs.filter((b) => b.fn === fn).length;
+    const babies = rs.filter((r) => r.stage === "Baby").length;
+    counts.delete("Baby");
+    document.querySelector("#hud")!.textContent = [
+      `세월 ${s.lifeScale}×`,
+      `인구 ${rs.length} (어른 ${rs.length - babies} · 아기 ${babies}) · 커플 ${[...s.relations.values()].filter((x) => x.kind === "Romance").length}`,
+      `집 ${nb("Dwelling")} · 우리 ${nb("Enclosure")} · 가축 ${s.animals.size} · 고기 ${bs.reduce((n, b) => n + (b.stock ?? 0), 0)}`,
+      `하는 일: ${[...counts].map(([k, v]) => `${k} ${v}`).join(" · ")}`,
+      `fps ${fps.toFixed(1)} · p95 ${p95.toFixed(1)}ms · 통과 ${passThrough ? "ON" : "OFF"}`,
+    ].join("\n");
     gaps.length = 0;
     lastReport = now;
   }
@@ -287,6 +296,13 @@ async function startClickThrough() {
   }, 33);
 }
 startClickThrough();
+
+// 트레이 메뉴 (lib.rs): 세월 배속, 상태창 보기/숨기기
+// shortcut: 창을 닫았다 열면 시뮬레이션과 함께 배속·표시 상태도 처음으로 돌아간다. 설정 저장은 MVP에서
+listen<string>("tray", ({ payload }) => {
+  if (payload === "status") document.querySelector<HTMLElement>("#hud")!.hidden = !document.querySelector<HTMLElement>("#hud")!.hidden;
+  else sim.command({ type: "setLifeScale", scale: Number(payload.slice(4)) });
+});
 
 // 드래그 → command pick / moveTo / drop (HLD 3절). 잡은 지점과 발 위치의 차이를 유지해 잡는 순간 튀지 않게 한다
 let grabDX = 0, grabDY = 0;

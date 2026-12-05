@@ -4,7 +4,7 @@ use std::time::Duration;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
 };
 
 // 유휴 기준(ms). 트레이 메뉴로 바꾼다.
@@ -71,6 +71,10 @@ pub fn run() {
                 &[
                     &item("summon", "지금 소환")?,
                     &item("back", "트레이로 돌아가기")?,
+                    &item("life1", "세월 1×")?,
+                    &item("life2", "세월 2×")?,
+                    &item("life4", "세월 4×")?,
+                    &item("status", "상태창 보기/숨기기")?,
                     &item("idle10s", "유휴 기준: 10초 (테스트)")?,
                     &item("idle1m", "유휴 기준: 1분")?,
                     &item("idle5m", "유휴 기준: 5분")?,
@@ -93,6 +97,10 @@ pub fn run() {
                     "idle1m" => IDLE_MS.store(60_000, Ordering::Relaxed),
                     "idle5m" => IDLE_MS.store(300_000, Ordering::Relaxed),
                     "idle10m" => IDLE_MS.store(600_000, Ordering::Relaxed),
+                    // 배속·상태창은 화면(main.ts)이 시뮬레이션을 가지고 있어 창으로 넘긴다. 창이 없으면 무시된다
+                    id @ ("life1" | "life2" | "life4" | "status") => {
+                        let _ = app.emit_to("main", "tray", id);
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })

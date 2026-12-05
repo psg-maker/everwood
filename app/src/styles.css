@@ -133,5 +133,6 @@ html, body {
   color: #0f0; 
   background: #000a; 
   font: 12px monospace; 
-  padding: 4px; 
+  padding: 4px;
+  white-space: pre;
 }
