@@ -48,8 +48,11 @@ const claimed = (w: World) => {
 function herdTarget(w: World, tbox: TBox, r: Resident, pen: Building): { x: number; y: number; animal: number } | null {
   const taken = claimed(w);
   let best: { x: number; y: number; animal: number } | null = null, bd = Infinity;
+  const accepts = new Map<string, boolean>(); // 받는지는 종에만 달렸다. 가축마다 다시 세면 방목 가축이 많을 때 틱 시간이 두 배가 됐다 (12-05)
   for (const a of w.animals.values()) {
-    if (a.pen !== undefined || a.ledBy !== undefined || taken.has(a.id) || !penAccepts(w, tbox, pen, a.species)) continue;
+    if (a.pen !== undefined || a.ledBy !== undefined || taken.has(a.id)) continue;
+    if (!accepts.has(a.species)) accepts.set(a.species, penAccepts(w, tbox, pen, a.species));
+    if (!accepts.get(a.species)) continue;
     const d = dist(r.x, r.y, a.x, a.y);
     if (d < bd) { bd = d; best = { x: a.x, y: a.y, animal: a.id }; }
   }
@@ -75,11 +78,11 @@ function slaughterTarget(w: World, tbox: TBox): { x: number; y: number; animal: 
 // 집(Dwelling)은 자기 집만 쓴다. 움막·화덕은 공용 (U6)
 const homeOk = (w: World, r: Resident, bId: number) => w.buildings.get(bId)!.fn !== "Dwelling" || r.home === bId;
 
-// 지금 그 건물로 가는 중이거나 쓰는 중인 주민 수 (capacity 검사)
-function occupants(w: World, bId: number): number {
-  let n = 0;
-  for (const o of w.residents.values()) if (o.task?.building === bId) n++;
-  return n;
+// 건물마다 지금 그 건물로 가는 중이거나 쓰는 중인 주민 수 (capacity 검사). 건물마다 주민 전체를 훑지 않게 한 번에 센다 (12-05)
+function occupancy(w: World): Map<number, number> {
+  const m = new Map<number, number>();
+  for (const o of w.residents.values()) if (o.task?.building !== undefined) m.set(o.task.building, (m.get(o.task.building) ?? 0) + 1);
+  return m;
 }
 
 export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: Map<number, number>): Candidate[] {
@@ -115,10 +118,11 @@ export function candidates(w: World, tbox: TBox, r: Resident, rng: Rng, crowd: M
     if (p && pointOk(p.x, p.y)) out.push({ action: a.id, x: p.x, y: p.y, effects: a.effects, targetResident: p.target });
   }
 
+  const occ = occupancy(w);
   for (const b of w.buildings.values()) {
     const fn = tbox.buildings.get(b.fn)!;
     const cap = b.complete ? fn.capacity : Math.min(fn.capacity, tbox.tuning.buildersPerSite); // 12-05: 부지에 너무 많이 달라붙었다
-    if (occupants(w, b.id) - (r.task?.building === b.id ? 1 : 0) >= cap) continue;
+    if ((occ.get(b.id) ?? 0) - (r.task?.building === b.id ? 1 : 0) >= cap) continue;
     // 건설 중 부지는 Build 후보만 준다. 효과는 buildEffects (자기 집 보너스는 집 주인이 생기는 연애 단계에서)
     if (!b.complete) {
       // 자기 집을 지으면 생산 + 가정 보너스 (U6). TBox 로드 때 합이 상한 이하인지 검사했다

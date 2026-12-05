@@ -26,6 +26,7 @@
     "buildersPerSite": 3,
     "personalSpacePx": 12,
     "hearthStockMax": 40,
+    "buildingMarginPx": 32,
     "roadWidthPx": 8,
     "roadSpeedMul": 1.25,
     "adultsPerSpareHome": 20,

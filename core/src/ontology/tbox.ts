@@ -24,6 +24,7 @@ export interface Tuning {
   stunnedSec: number; // 충돌 연출 시간 (C2)
   emotionSec: number; // 충돌 뒤 화남·아픔 지속 기본값. 화남은 성격 angerDuration을 곱한다
   buildingSpacingPx: number; // 부모 건물에서 새 부지까지 거리. 건물끼리 최소 간격은 이 값의 절반 (점유 영역 대신)
+  buildingMarginPx: number; // 우리끼리 울타리 끝 사이 최소 틈 (12-05)
   roadWidthPx: number; // 길 폭. 완공 건물과 부모 건물 사이 (12-05)
   roadSpeedMul: number; // 길 위 걷기 속도 배수
   adultsPerSpareHome: number; // 어른 이 수마다 빈 집 1채를 미리 지어 둔다 (12-05 A안)
@@ -188,7 +189,7 @@ export function loadTBox(raw: unknown): TBox {
   const needs = list(root.needs, "needs");
   if (needs.join() !== NEED_DIMS.join()) err("needs", `코드의 차원 [${NEED_DIMS.join(", ")}]과 다름`);
 
-  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "footprintPx", "stunnedSec", "emotionSec", "buildingSpacingPx", "housingSpacingPx", "maxConcurrentSites", "buildersPerSite", "personalSpacePx", "hearthStockMax", "roadWidthPx", "roadSpeedMul", "adultsPerSpareHome", "eatMinAppetite", "residentsPerHearth", "residentsPerButchery", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
+  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "footprintPx", "stunnedSec", "emotionSec", "buildingSpacingPx", "housingSpacingPx", "maxConcurrentSites", "buildersPerSite", "personalSpacePx", "hearthStockMax", "buildingMarginPx", "roadWidthPx", "roadSpeedMul", "adultsPerSpareHome", "eatMinAppetite", "residentsPerHearth", "residentsPerButchery", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
   const s = obj(t.safety, "tuning.safety", ["collision", "lifted", "calmPerSec"]);
   const tuning: Tuning = {
     effectsSumMax: num(t.effectsSumMax, "tuning.effectsSumMax", 0.0001),
@@ -213,6 +214,7 @@ export function loadTBox(raw: unknown): TBox {
     buildersPerSite: num(t.buildersPerSite, "tuning.buildersPerSite", 1),
     personalSpacePx: num(t.personalSpacePx, "tuning.personalSpacePx", 1),
     hearthStockMax: num(t.hearthStockMax, "tuning.hearthStockMax", 1),
+    buildingMarginPx: num(t.buildingMarginPx, "tuning.buildingMarginPx", 0),
     roadWidthPx: num(t.roadWidthPx, "tuning.roadWidthPx", 1),
     roadSpeedMul: num(t.roadSpeedMul, "tuning.roadSpeedMul", 1),
     adultsPerSpareHome: num(t.adultsPerSpareHome, "tuning.adultsPerSpareHome", 1),

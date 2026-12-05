@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { loadTBox, NEED_DIMS, createSim, DT, type Resident } from "../src/index.ts";
 import { utility, riseNeeds, temperature, utilityPolicy } from "../src/agent.ts";
 import { candidates } from "../src/rules.ts";
-import { crowdGrid, inTerritory, onRoad, placeSite, type World } from "../src/world.ts";
+import { crowdGrid, inTerritory, onRoad, placeSite, roads, type World } from "../src/world.ts";
 import { siteNeeded } from "../src/rules.ts";
 import { breedPens, canSlaughter, deliveryHearth, penAccepts } from "../src/livestock.ts";
 import { seededRng } from "../src/sim.ts";
@@ -508,10 +508,10 @@ test("길 (12-05): 완공 건물과 완공된 부모 사이만 길이다", () =>
   const w = world([]);
   w.buildings.set(40, { id: 40, fn: "Hearth", x: 960, y: 636, complete: false, progress: 0, parent: 100 });
   const W = tbox.tuning.roadWidthPx;
-  assert.equal(onRoad(w, W, 960, 590), false); // 짓는 중이면 길이 없다
+  assert.equal(onRoad(roads(w), W, 960, 590), false); // 짓는 중이면 길이 없다
   w.buildings.get(40)!.complete = true;
-  assert.equal(onRoad(w, W, 960, 590), true); // 관청(960,540)–화덕(960,636) 사이
-  assert.equal(onRoad(w, W, 960 + W, 590), false); // 길 폭 밖
+  assert.equal(onRoad(roads(w), W, 960, 590), true); // 관청(960,540)–화덕(960,636) 사이
+  assert.equal(onRoad(roads(w), W, 960 + W, 590), false); // 길 폭 밖
 });
 
 test("빈 집 미리 짓기 (12-05 A안): 대기 커플이 없어도 어른 adultsPerSpareHome명마다 빈 집 1채", () => {
@@ -523,4 +523,17 @@ test("빈 집 미리 짓기 (12-05 A안): 대기 커플이 없어도 어른 adul
   assert.equal(siteNeeded(w, tbox), null);
   w.residents.set(999, resident({ id: 999 }));
   assert.equal(siteNeeded(w, tbox), "Dwelling");
+});
+
+test("우리 간격 (12-05): 우리끼리는 울타리 끝 사이를 buildingMarginPx 이상 띄운다", () => {
+  const w = world([]);
+  const H = tbox.livestock.penRoamPx + 8, need = 2 * H + tbox.tuning.buildingMarginPx;
+  for (let i = 0; i < 6; i++) {
+    const p = placeSite(w, tbox, "Enclosure");
+    if (!p) break;
+    w.buildings.set(300 + i, { id: 300 + i, fn: "Enclosure", x: p.x, y: p.y, complete: true, progress: 90, parent: p.parent });
+  }
+  const pens = [...w.buildings.values()].filter((b) => b.fn === "Enclosure");
+  assert.ok(pens.length >= 3, `우리 ${pens.length}곳만 놓임`);
+  for (const a of pens) for (const b of pens) if (a.id < b.id) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= need - 0.5);
 });

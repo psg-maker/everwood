@@ -145,8 +145,9 @@ export function roads(w: World): [Building, Building][] {
   }
   return out;
 }
-export function onRoad(w: World, width: number, x: number, y: number): boolean {
-  for (const [a, b] of roads(w)) {
+// segs = roads(w). 매 틱 한 번만 만들어 넘긴다 (주민마다 만들면 걷는 주민 수 × 건물 수)
+export function onRoad(segs: [Building, Building][], width: number, x: number, y: number): boolean {
+  for (const [a, b] of segs) {
     const vx = b.x - a.x, vy = b.y - a.y, len2 = vx * vx + vy * vy;
     const t = len2 ? Math.min(1, Math.max(0, ((x - a.x) * vx + (y - a.y) * vy) / len2)) : 0;
     if (dist(x, y, a.x + t * vx, a.y + t * vy) <= width / 2) return true;
@@ -185,9 +186,12 @@ export function placeSite(w: World, tbox: TBox, fn: string): { x: number; y: num
   const root = all.find((b) => tbox.buildings.get(b.fn)!.branch === "root");
   if (!root) return null;
   const sameBranch = all.filter((b) => tbox.buildings.get(b.fn)!.branch === branch);
+  // 12-05: 우리는 울타리 폭(penRoamPx 기준)이 커서 중심 간격만 보면 서로 붙거나 겹쳤다. 우리가 낀 쌍은 울타리 끝끼리 buildingMarginPx를 띄운다
+  const half = (f: string) => (f === "Enclosure" ? tbox.livestock.penRoamPx + 8 : 0); // 울타리 반폭 (앱 drawBuilding과 같은 값)
+  const need = (f: string) => (half(f) && half(fn) ? half(f) + half(fn) + tbox.tuning.buildingMarginPx : gap / 2);
   const ok = (x: number, y: number) =>
     x >= gap / 2 && x <= w.screen.w - gap / 2 && y >= gap / 2 && y <= w.screen.h - gap / 2 &&
-    inTerritory(w, tbox, x, y) && all.every((b) => dist(x, y, b.x, b.y) >= gap / 2); // 최소 간격은 가지 길이의 절반: 같으면 ±30° 갈래(현 길이 약 0.52배)가 늘 막힌다
+    inTerritory(w, tbox, x, y) && all.every((b) => dist(x, y, b.x, b.y) >= Math.max(gap / 2, need(b.fn))); // 최소 간격은 가지 길이의 절반: 같으면 ±30° 갈래(현 길이 약 0.52배)가 늘 막힌다
   // 집은 관청(움막) 곁에 다닥다닥 (12-04 결정): 먼저 관청 바로 옆(주거 쪽 반원, 간격 gap/2)부터, 그다음 기존 집들 둘레를 housingSpacingPx 간격으로 채운다.
   // 관청과 오래된 집부터 둘레를 채워 한 덩어리로 모인다. 집끼리만 좁은 간격을 쓰고 다른 건물과는 기존 간격(gap/2)을 지킨다
   if (branch === "housing") {
@@ -210,7 +214,8 @@ export function placeSite(w: World, tbox: TBox, fn: string): { x: number; y: num
   const parents = branch === "center" ? [root, ...sameBranch] : sameBranch.length ? [...sameBranch].reverse() : [root];
   for (const parent of parents) for (const off of [0, 30, -30]) {
     const a = ((branchAngleDeg[branch]! + off) * Math.PI) / 180;
-    const x = parent.x + gap * Math.cos(a), y = parent.y + gap * Math.sin(a);
+    const d = Math.max(gap, need(parent.fn)); // 우리 다음 우리는 울타리 간격만큼 더 멀리
+    const x = parent.x + d * Math.cos(a), y = parent.y + d * Math.sin(a);
     if (ok(x, y)) return { x, y, parent: parent.id };
   }
   return null;
