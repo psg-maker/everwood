@@ -13,7 +13,7 @@
     "Diligent":    { "label": "성실함", "sprite": "diligent_orange", "shirt": ["#e8883a", "#a8561e"], "collisionAnim": "dust_off" }
   },
   "buildings": {
-    "MainBuilding": { "label": "움막", "appearance": "hut" },
+    "MainBuilding": { "label": "관청", "appearance": "hut" },
     "Hearth":       { "label": "공용 화덕", "appearance": "hearth" },
     "Dwelling":     { "label": "집", "appearance": "house" },
     "Enclosure":    { "label": "우리", "appearance": "pen" },

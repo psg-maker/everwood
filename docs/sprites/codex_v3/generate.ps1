@@ -1,8 +1,9 @@
-# Run in PowerShell on Windows. All outputs are relative to this script.
+﻿# Run in PowerShell on Windows. All outputs are relative to this script.
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 . "$PSScriptRoot/models.ps1"
 . "$PSScriptRoot/sprites.ps1"
+. "$PSScriptRoot/baby.ps1"
 $wardrobe=(Get-Content -Raw -Encoding utf8 "$PSScriptRoot/../../../core/tbox/presentation.json" | ConvertFrom-Json).personalities
 $colors=@{}
 function Ink([string]$hex){
@@ -152,6 +153,7 @@ $old=Legacy $backs[0];Blit $compare $old 0 48 4;$old.Dispose()
 Label $compare 15 8 '현재   /   임시 도형과 기존 주민' 21
 foreach($style in 'A','B'){
     $assets=Make-Assets $style
+    if ($style -eq 'B') { Save-BabyAssets $assets }
     $sceneStrip=Canvas (3*$sw) $sh
     foreach($b in 0..2){
         $scene=Scene $assets $backs[$b];Blit $sceneStrip $scene ($b*$sw) 0
