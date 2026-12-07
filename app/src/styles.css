@@ -161,7 +161,8 @@ html, body {
 
 /* 첫 실행 가이드 (12-07) */
 #guide { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.35); pointer-events: auto; }
-#guide[hidden] { display: none; }
+#guide[hidden], #ask[hidden] { display: none; }
+#ask { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.35); }
 .guide-box { background: #f3e6c8; color: #2a1c10; border: 3px solid #6b4a2c; border-radius: 6px; padding: 16px 20px; max-width: 420px; max-height: 80vh; overflow-y: auto; font: 13px/1.5 sans-serif; }
 .guide-box h2 { margin: 0 0 8px; font-size: 16px; }
 .guide-box h3 { margin: 12px 0 4px; font-size: 14px; }
@@ -169,3 +170,4 @@ html, body {
 #guide-legend li { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
 #guide-legend img { width: 18px; height: 18px; image-rendering: pixelated; }
 #guide-close { margin-top: 12px; }
+#ask-text { white-space: pre-line; margin: 0 0 8px; }

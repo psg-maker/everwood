@@ -10,15 +10,16 @@ const REST = NEED_DIMS.indexOf("rest");
 export const DT = 1 / 30; // 고정 틱 (HLD 4절). 그래서 step()은 dt 인자를 받지 않는다
 
 // mulberry32: 32비트 상태 하나로 충분한 시드 고정 난수 (설계 3.7 "난수")
-export function seededRng(seed: number): Rng {
+export function seededRng(seed: number): Rng & { save(): number; load(v: number): void } {
   let a = seed >>> 0;
-  return () => {
+  const next = () => {
     a = (a + 0x6d2b79f5) >>> 0;
     let t = a;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  return Object.assign(next, { save: () => a, load: (v: number) => { a = v >>> 0; } }); // 저장·복원 (12-07)
 }
 
 export type Command =
@@ -30,6 +31,18 @@ export type Command =
   | { type: "summonResident" } // 상태창 수동 소환 (FR-04). 인구 상한·성비 규칙은 자동 생성과 같다
   | { type: "summonAnimal" }; // 상태창 가축 소환. 완공된 우리가 없거나 상한이면 무시
 
+export interface SimSave {
+  v: 1;
+  time: number;
+  life: number;
+  nextId: number;
+  rng: number;
+  residents: Resident[];
+  buildings: Building[];
+  animals: Animal[];
+  relations: [string, Relationship][];
+  timers: number[];
+}
 export interface Snapshot {
   time: number;
   residents: ReadonlyMap<number, Readonly<Resident>>;
@@ -459,6 +472,28 @@ export function createSim(opts: SimOptions) {
       separate(w, T.personalSpacePx);
       for (const r of w.residents.values()) if (!r.held) Object.assign(r, clampToScreen(w, r.x, r.y)); // 안전장치: 어떤 이유로든 화면 밖이면 되돌린다 (12-05)
       stepAnimals(w, tbox, rng, time, DT);
+    },
+    // 12-07 저장·복원: 트레이로 숨기면 창(웹뷰)이 파괴되므로, 다시 열 때 같은 마을을 잇는다. JSON으로 바로 쓸 수 있는 값만 담는다
+    save(): SimSave {
+      // 들고 있던 것은 저장본에서만 내려놓는다 (주기 저장이 끌던 주민을 떨어뜨리면 안 된다)
+      return {
+        v: 1, time, life, nextId: w.nextId, rng: rng.save(),
+        residents: [...w.residents.values()].map((r) => (r.held ? { ...r, held: false } : r)),
+        buildings: [...w.buildings.values()],
+        animals: [...w.animals.values()].map((a) => (a.held ? { ...a, held: false } : a)),
+        relations: [...w.relations.entries()],
+        timers: [nextSecond, nextBreakup, nextResident, nextAnimal, nextBreed, nextBirth, nextLife],
+      };
+    },
+    load(d: SimSave): void {
+      if (d.v !== 1) throw new Error(`저장 형식 ${d.v}는 읽을 수 없다`);
+      time = w.time = d.time; life = d.life; w.nextId = d.nextId; rng.load(d.rng);
+      w.residents = new Map(d.residents.map((r) => [r.id, r]));
+      w.buildings = new Map(d.buildings.map((b) => [b.id, b]));
+      w.animals = new Map(d.animals.map((a) => [a.id, a]));
+      w.relations = new Map(d.relations);
+      [nextSecond, nextBreakup, nextResident, nextAnimal, nextBreed, nextBirth, nextLife] = d.timers;
+      heldId = heldAnimal = undefined; events = []; cache = {};
     },
     snapshot(): Snapshot {
       return { time, residents: w.residents, buildings: w.buildings, animals: w.animals, relations: w.relations, life };

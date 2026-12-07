@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 // view (HLD 3절): Core 스냅샷을 읽어 그리기만 한다. 상태 변경은 command로만 보낸다.
 import { getCurrentWindow, cursorPosition } from "@tauri-apps/api/window";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { createSim, loadTBox, DT, type Animal, type Building, type Resident } from "@everwood/core";
 import semantic from "@everwood/core/tbox/semantic.json";
 import presentation from "@everwood/core/tbox/presentation.json";
@@ -23,6 +23,13 @@ window.addEventListener("resize", resizeStage);
 
 const tbox = loadTBox(semantic);
 const sim = createSim({ seed: Date.now() >>> 0, tbox, screen: { w: stage.width, h: stage.height } });
+// 12-07 마을 이어 가기: 트레이로 숨기면 창이 파괴된다(메모리 2~3MB). 그래서 몇 초마다 저장해 두고, 다시 열면 그 마을을 불러온다.
+// 숨긴 동안은 마을 시간이 멈춘다 (결정 12-07). 저장 형식이 안 맞거나 깨졌으면 새 마을로 시작한다
+const SAVE_KEY = "everwood.save";
+try { const raw = localStorage.getItem(SAVE_KEY); if (raw) sim.load(JSON.parse(raw)); }
+catch (e) { console.warn("저장된 마을을 못 불러와 새로 시작한다", e); localStorage.removeItem(SAVE_KEY); }
+// 저장은 트레이로 돌아갈 때 물어본 뒤에만 한다 (12-07 결정). 묻지 않고 꺼지면(작업 관리자 종료 등) 마지막 저장본에서 이어진다
+const saveVillage = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(sim.save())); } catch (e) { console.warn("마을 저장 실패", e); } };
 
 // 스프라이트: 동작마다 가로 띠 PNG resident_{male|female}_{presentation.sprite}_{tag}.png, 프레임 16×24 (ANIMATION_SPEC.md)
 const urls = import.meta.glob<string>("./assets/residents/*.png", { eager: true, import: "default" });
@@ -394,7 +401,7 @@ async function startClickThrough() {
   setInterval(async () => {
     const c = await cursorPosition();
     const x = (c.x - origin.x) / scale, y = (c.y - origin.y) / scale;
-    const hit = held || pick(x, y) !== undefined || pickAnimal(x, y) !== undefined || overHud(x, y) || !guide.hidden; // 가이드가 떠 있으면 클릭을 받는다
+    const hit = held || pick(x, y) !== undefined || pickAnimal(x, y) !== undefined || overHud(x, y) || !guide.hidden || !askBox.hidden; // 가이드가 떠 있으면 클릭을 받는다
     if (hit === passThrough) {
       passThrough = !hit;
       await win.setIgnoreCursorEvents(passThrough);
@@ -407,6 +414,8 @@ if (inTauri) startClickThrough();
 // shortcut: 창을 닫았다 열면 시뮬레이션과 함께 표시 상태도 처음으로 돌아간다. 설정 저장은 MVP에서
 if (inTauri) listen<string>("tray", ({ payload }) => {
   if (payload === "status") hud.hidden = !hud.hidden;
+  if (payload === "back") void backToTray();
+  if (payload === "quit") void quitApp();
 });
 
 // 상태창 (12-06): 소환 버튼은 command로만 보낸다. 패널 위에서는 클릭 통과를 끈다
@@ -493,3 +502,34 @@ if (!localStorage.getItem("everwood.guideSeen")) guide.hidden = false;
 document.querySelector("#guide-close")!.addEventListener("click", () => { guide.hidden = true; localStorage.setItem("everwood.guideSeen", "1"); });
 const PERS_KO: Record<string, string> = { Timid: "겁많음", Active: "활발", HotTempered: "다혈질", Easygoing: "느긋", Kind: "다정", Diligent: "성실" }; // 커플 목록용 (presentation label은 앱 타입에 없다)
 document.querySelector("#open-guide")!.addEventListener("click", () => { guide.hidden = false; }); // 첫 실행 뒤에도 상태창에서 다시 본다
+
+// 12-07 질문 창: 버튼을 누르면 그 버튼 글자를 돌려준다. 떠 있는 동안은 클릭을 받는다 (hit 판정)
+const askBox = document.querySelector<HTMLElement>("#ask")!;
+function ask(text: string, buttons: string[]): Promise<string> {
+  document.querySelector("#ask-text")!.textContent = text;
+  const row = document.querySelector("#ask-buttons")!;
+  return new Promise((done) => {
+    row.replaceChildren(...buttons.map((label) => Object.assign(document.createElement("button"), { textContent: label, onclick: () => { askBox.hidden = true; done(label); } })));
+    askBox.hidden = false;
+  });
+}
+async function backToTray() {
+  if (!askBox.hidden) return; // 이미 묻는 중
+  const a = await ask("트레이로 숨기기 전에 지금 마을을 저장할까요?\n저장하면 다음에 열 때 이어서 볼 수 있어요. 숨긴 동안 마을 시간은 멈춥니다.", ["저장하고 숨기기", "저장 안 함", "취소"]);
+  if (a === "취소") return;
+  if (a === "저장하고 숨기기") saveVillage(); else localStorage.removeItem(SAVE_KEY);
+  await getCurrentWindow().destroy();
+}
+document.querySelector("#new-village")!.addEventListener("click", async () => {
+  const a = await ask("지금 마을을 지우고 새 마을을 시작할까요? 되돌릴 수 없어요.", ["새 마을 시작", "취소"]);
+  if (a !== "새 마을 시작") return;
+  localStorage.removeItem(SAVE_KEY);
+  location.reload();
+});
+async function quitApp() {
+  if (!askBox.hidden) return;
+  const a = await ask("종료하기 전에 지금 마을을 저장할까요?\n저장하면 다음에 실행할 때 이어서 볼 수 있어요.", ["저장하고 종료", "저장 안 함", "취소"]);
+  if (a === "취소") return;
+  if (a === "저장하고 종료") saveVillage(); else localStorage.removeItem(SAVE_KEY);
+  await emit("quit-now");
+}

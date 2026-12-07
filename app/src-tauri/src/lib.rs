@@ -4,7 +4,7 @@ use std::time::Duration;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Listener, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
 };
 
 // 유휴 기준(ms). 트레이 메뉴로 바꾼다.
@@ -54,9 +54,11 @@ fn open_overlay(app: &AppHandle) {
     }
 }
 
+// 12-07: 트레이로 돌아가기는 화면(main.ts)이 "저장할까요?"를 먼저 묻고, 답한 뒤 창을 스스로 파괴한다
+// (숨기기가 아니라 파괴해야 WebView2 프로세스가 내려간다). 창이 없으면 할 일이 없다
 fn close_overlay(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.destroy(); // 숨기기가 아니라 파괴해야 WebView2 프로세스가 내려간다
+    if app.get_webview_window("main").is_some() {
+        let _ = app.emit_to("main", "tray", "back");
     }
 }
 
@@ -65,6 +67,9 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            // 12-07: 화면이 저장 질문에 답을 받은 뒤 보내는 "이제 꺼도 됨"
+            let h = app.handle().clone();
+            app.listen("quit-now", move |_| h.exit(0));
             let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
             let menu = Menu::with_items(
                 app,
@@ -98,7 +103,14 @@ pub fn run() {
                     id @ "status" => {
                         let _ = app.emit_to("main", "tray", id);
                     }
-                    "quit" => app.exit(0),
+                    // 12-07: 마을 창이 있으면 화면이 저장할지 먼저 묻는다. 트레이에 숨어 있으면(숨길 때 이미 정했다) 바로 끈다
+                    "quit" => {
+                        if app.get_webview_window("main").is_some() {
+                            let _ = app.emit_to("main", "tray", "quit");
+                        } else {
+                            app.exit(0);
+                        }
+                    }
                     _ => {}
                 })
                 .build(app)?;

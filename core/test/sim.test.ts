@@ -631,3 +631,24 @@ test("벼농사 (12-07): 논밭은 maxFields까지, 첫 논밭 완공 뒤 곳간
   w.buildings.set(201, { id: 201, fn: "Granary", x: 500, y: 600, complete: true, progress: 60, grain: 0 });
   assert.notEqual(siteNeeded(w, tb), "Field"); // 상한에 닿았다
 });
+
+test("저장·복원 (12-07): JSON으로 저장한 마을을 다른 sim에 불러오면 이후 진행까지 똑같다", () => {
+  const a = createSim({ seed: 7, tbox, screen });
+  run(a, 120);
+  const saved = JSON.parse(JSON.stringify(a.save()));
+  const b = createSim({ seed: 999, tbox, screen });
+  b.load(saved);
+  run(a, 60);
+  run(b, 60);
+  assert.deepEqual(JSON.parse(JSON.stringify(b.save())), JSON.parse(JSON.stringify(a.save())));
+});
+
+test("저장 (12-07): 저장해도 들고 있던 주민은 계속 들려 있고, 저장본에서는 내려져 있다", () => {
+  const sim = createSim({ seed: 3, tbox, screen });
+  const id = [...sim.snapshot().residents.keys()][0]!;
+  sim.command({ type: "pick", id });
+  run(sim, 0.1);
+  const saved = sim.save();
+  assert.equal(sim.snapshot().residents.get(id)!.held, true);
+  assert.equal(saved.residents.find((r) => r.id === id)!.held, false);
+});

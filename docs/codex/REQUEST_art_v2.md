@@ -140,3 +140,10 @@
   - `icon_act_harvest.png`: 벼 이삭과 낫 (수확)
   - `icon_act_cook.png`: 김이 나는 밥솥 (밥 짓기)
 - 출력: `docs/sprites/codex_v5/icons/`. 생성 스크립트 `.ps1`, 미리보기 `preview_icons_a5_4x.png`, 보고서 `REPORT_stageA5.md`. app/, core/ 수정 금지.
+
+## 단계 B3 (12-07): 엎어진 다리 수정 — GPT-6.2 Astra
+- 문제: `dropped_lie` 3장에서 바지는 몸 뒤 위쪽으로 가는데 신발이 몸 아래로 다시 꺾여 들어와, 무릎이 뒤로 접힌 것처럼 보인다.
+- 고칠 것: 다리는 몸 뒤(오른쪽)로 곧게 뻗고 신발은 맨 오른쪽 끝, 바닥에 닿게. 3번째 칸(팔로 짚음)만 무릎을 앞으로 살짝 굽혀도 된다. 머리·몸통·크기는 그대로.
+- `nap` 2장도 같은 기준으로 다리를 확인하고, 문제 있으면 같이 고친다.
+- 기존 파일을 덮어쓴다: `docs/sprites/codex_v5/residents/resident_*_dropped_lie.png` (필요하면 `_nap.png`). 12벌 모두.
+- 미리보기 `preview_lie_fix_4x.png`(고치기 전·후 나란히), 보고서 `REPORT_stageB3.md`. app/, core/ 수정 금지.
