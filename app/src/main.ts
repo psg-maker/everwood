@@ -58,16 +58,17 @@ function sampleWalks() {
   }
 }
 sampleWalks();
-function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; frame: number; lift: number; lie?: boolean } {
-  const loop = (tag: string, fps: number, n: number) => ({ img: strip(r, tag), frame: Math.floor(t * fps + hash(r.id, 0) * n) % n, lift: 0 });
-  if (r.held) return loop("lifted", 8, 4); // 버둥
-  if (t < (r.napUntil ?? 0)) return { img: strip(r, "dropped"), frame: 2, lift: 0, lie: true }; // N1 길에서 쓰러져 잠: 옆으로 누운 채 머문다
+function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; frame: number; lift: number; wide?: boolean } {
+  // 프레임 수는 그림 폭에서 읽는다 (16px 칸). 12-07 단계 B에서 4 → 6칸이 된 동작이 있다
+  const loop = (tag: string, fps: number) => { const img = strip(r, tag), n = Math.max(1, img.width / 16); return { img, frame: Math.floor(t * fps + hash(r.id, 0) * n) % n, lift: 0 }; };
+  if (r.held) return loop("lifted", 8); // 버둥
+  // 누운 그림은 32×16 넓은 칸 (단계 B2). 발 중앙 = 칸 아래 가운데
+  if (t < (r.napUntil ?? 0)) return { img: strip(r, "nap"), frame: Math.floor(t * 1.5 + hash(r.id, 0) * 2) % 2, lift: 0, wide: true }; // N1 길에서 쓰러져 잠
   if (t < r.droppedUntil) {
-    // 철푸덕 → 반쯤 → 기본. 앞 절반은 납작하게 머문다
+    // 12-07 단계 B 5칸: 엎어짐 → 머무름 → 팔로 짚음 → 무릎 → 섬. 앞 40%는 엎어져 있다
     const p = 1 - (r.droppedUntil - t) / tbox.tuning.droppedSec;
-    // 12-07: dropped 그림은 쭈그림→일어남뿐이라, 앞 절반은 서 있는 프레임을 옆으로 눕혀 철푸덕을 만든다
-    if (p < 0.5) return { img: strip(r, "dropped"), frame: 2, lift: 0, lie: true };
-    return { img: strip(r, "dropped"), frame: p < 0.75 ? 0 : 1, lift: 0 };
+    if (p < 0.6) return { img: strip(r, "dropped_lie"), frame: p < 0.1 ? 0 : p < 0.4 ? 1 : 2, lift: 0, wide: true }; // 엎어짐 → 머무름 → 팔로 짚음
+    return { img: strip(r, "dropped"), frame: p < 0.8 ? 3 : 4, lift: 0 };
   }
   if (t < r.stunnedUntil) {
     // 충돌 반응 (R8, presentation collisionAnim): 멈춘 시간 동안 한 번 재생하고 마지막 프레임에 머문다
@@ -75,11 +76,11 @@ function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; fra
     const p = 1 - (r.stunnedUntil - t) / tbox.tuning.stunnedSec;
     return { img, frame: Math.min(n - 1, Math.floor(p * n)), lift: 0 };
   }
-  if (r.task?.action === "Childcare" && r.task.phase === "perform") return loop("childcare", 4, 4);
-  if (r.task?.action === "Socialize" && r.task.phase === "perform") return loop("talk", 4, 4);
-  if ((r.task?.action === "Build" || r.task?.action === "Farm") && r.task.phase === "perform") return loop("build", 6, 4); // 논밭 일구기는 짓기 동작을 빌린다
+  if (r.task?.action === "Childcare" && r.task.phase === "perform") return loop("childcare", 4);
+  if (r.task?.action === "Socialize" && r.task.phase === "perform") return loop("talk", 4);
+  if ((r.task?.action === "Build" || r.task?.action === "Farm") && r.task.phase === "perform") return loop("build", 6); // 논밭 일구기는 짓기 동작을 빌린다
   const carrying = (r.task?.action === "Slaughter" && r.task.stage === 2) || ((r.task?.action === "Farm" || r.task?.action === "Cook") && r.task.stage === 1); // 고기·볍씨·쌀 나르기
-  if ((r.task?.action === "Feed" || r.task?.action === "Herd") && r.task.phase === "perform") return loop("feed", 4, 4);
+  if ((r.task?.action === "Feed" || r.task?.action === "Herd") && r.task.phase === "perform") return loop("feed", 4);
   const clock = walkClocks.get(r);
   if (clock?.walking) {
     const { tag, frame, lift } = walkFrame(t, clock.startedAt, carrying);
@@ -185,14 +186,7 @@ function drawBuilding(b: Readonly<Building>, t: number) {
   if (b.fn === "Butchery") { drawCentered("butchery", x, y); return; }
   // 12-07 논밭: 단계마다 커진다 (56→70→84px). 익기 전엔 싹, 익으면 벼
   if (b.fn === "Field") { drawCentered(sim.snapshot().time >= (b.ripeAt ?? Infinity) ? "field" : "field_growing", x, y, 1 + 0.25 * ((b.level ?? 1) - 1)); return; }
-  if (b.fn === "Granary") { // shortcut: 곳간 그림이 아직 없어 코드로 그린 임시 창고, Codex 그림이 오면 drawCentered로 바꾼다
-    ctx.fillStyle = "#2a1c10"; ctx.fillRect(x - 15, y - 9, 30, 20);
-    ctx.fillStyle = "#a0763f"; ctx.fillRect(x - 14, y - 8, 28, 18);
-    ctx.fillStyle = "#c9a25a"; ctx.beginPath(); ctx.moveTo(x - 18, y - 8); ctx.lineTo(x, y - 20); ctx.lineTo(x + 18, y - 8); ctx.fill();
-    ctx.fillStyle = "#4a3220"; ctx.fillRect(x - 4, y + 1, 8, 9);
-    ctx.font = "10px monospace"; ctx.fillStyle = "#2a1c10"; ctx.fillText(`쌀 ${b.grain ?? 0}`, x - 14, y + 22);
-    return;
-  }
+  if (b.fn === "Granary") { drawCentered((b.grain ?? 0) >= tbox.tuning.granaryMax / 2 ? "granary_full" : "granary", x, y); return; } // 절반 이상 차면 가마니가 쌓인 그림
 }
 // 우리 앞쪽 울타리: 가축을 뒤·앞 울타리 사이에 끼운다
 function drawPenFronts() {
@@ -253,14 +247,15 @@ function drawIcon(name: string, x: number, y: number) {
 // Wander·Idle은 비워 둔다 (300명이 모두 풍선을 달면 화면이 덮인다). 건물 안(Rest·Eat 수행)은 주민이 안 보여 풍선도 없다
 const ACT_ICON: Record<string, string> = {
   Build: "build", Eat: "eat", SeekShelter: "shelter", GoHomeTogether: "home", Socialize: "talk", Explore: "explore",
-  Herd: "herd", Feed: "feed", Childcare: "childcare", StayNear: "near", Farm: "build", Cook: "carry",
+  Herd: "herd", Feed: "feed", Childcare: "childcare", StayNear: "near", Farm: "harvest", Cook: "cook",
 };
 let bubblesOn = true;
 function bubbleIcon(r: Readonly<Resident>): string | undefined {
   const tk = r.task;
   if (!tk) return undefined;
   if (tk.action === "Slaughter") return tk.stage === 2 ? "carry" : "herd"; // 운반 / 데려가기. 도축 장면은 표시하지 않는다 (C12)
-  if (tk.action === "Farm") return tk.stage === 1 ? "carry" : "build"; // 수확 / 볍씨 나르기
+  if (tk.action === "Farm") return tk.stage === 1 ? "carry" : "harvest"; // 수확 / 볍씨 나르기
+  if (tk.action === "Cook") return tk.stage === 1 ? "cook" : "carry"; // 곳간에서 쌀 꺼내러 / 쌀 들고 밥 지으러
   return ACT_ICON[tk.action];
 }
 // 화남: 욕설을 가린 듯한 "#!@" (12-07). 9×9 픽셀 그림을 코드로 만든다
@@ -331,11 +326,9 @@ function loop(now: number) {
   drawGraves(t);
   for (const { r, x, y } of drawOrder()) {
     if (r.stage === "Baby") { drawBaby(r, x, y, t); continue; }
-    const { img, frame, lift, lie } = frameOf(r, t);
-    if (lie) { // 90° 눕힌다: 머리가 왼쪽, 몸은 발 높이(y) 위 바닥에 붙는다
-      ctx.save(); ctx.translate(Math.round(x - H / 2), Math.round(y)); ctx.rotate(Math.PI / 2 * -1);
-      ctx.drawImage(img, frame * 16, 0, 16, 24, 0, 0, W, H); ctx.restore();
-    } else ctx.drawImage(img, frame * 16, 0, 16, 24, Math.round(x - W / 2), Math.round(y - H) - lift * SCALE, W, H);
+    const { img, frame, lift, wide } = frameOf(r, t);
+    if (wide) ctx.drawImage(img, frame * 32, 0, 32, 16, Math.round(x - W), Math.round(y - (H * 2) / 3), W * 2, (H * 2) / 3); // 32×16 = 16×24 칸의 가로 2배·세로 2/3
+    else ctx.drawImage(img, frame * 16, 0, 16, 24, Math.round(x - W / 2), Math.round(y - H) - lift * SCALE, W, H);
     if (t < r.greetUntil) drawIcon("heart_small", x, y - H - 1); // 연인 인사 (양쪽에 작은 하트 2초)
     else if (r.emotion?.kind === "Angry") drawBubble("angry", x, y - H - 1); // R8 화남: 욕설 가린 말풍선 (12-07, 이전 anger 아이콘 대신)
     else if (bubblesOn && !r.held) { const ic = t < (r.napUntil ?? 0) ? "rest" : bubbleIcon(r); if (ic) drawBubble(ic, x, y - H - 1); }
@@ -486,7 +479,7 @@ stage.addEventListener("pointercancel", release);
 
 // 첫 실행 가이드 (12-07): 처음 한 번만 뜬다. 말풍선 그림 → 설명, 끌어서 옮기기 규칙
 const GUIDE: [string, string][] = [
-  ["build", "짓는 중 · 논밭 일구는 중"], ["eat", "화덕으로 먹으러 감"], ["shelter", "무서워서 집으로 피함"], ["home", "연인과 함께 귀가"],
+  ["build", "짓는 중"], ["harvest", "벼 수확"], ["cook", "밥 지으러 감"], ["eat", "화덕으로 먹으러 감"], ["shelter", "무서워서 집으로 피함"], ["home", "연인과 함께 귀가"],
   ["talk", "이웃과 대화"], ["explore", "마을 밖 탐험"], ["herd", "가축을 우리로 데려감"], ["carry", "고기를 화덕으로 나름"],
   ["feed", "가축 먹이 주기"], ["childcare", "아기 돌보기"], ["near", "아는 주민 곁에 머묾"], ["rest", "길에서 쓰러져 잠 · 가축 쉼"],
   ["graze", "가축이 풀 뜯음"],
