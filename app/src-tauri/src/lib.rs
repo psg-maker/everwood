@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::{
     menu::{Menu, MenuItem},
-    tray::TrayIconBuilder,
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Listener, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
 };
 
@@ -88,6 +88,19 @@ pub fn run() {
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("EVERWOOD")
                 .menu(&menu)
+                .show_menu_on_left_click(false) // 왼쪽 클릭은 띄우기/숨기기, 메뉴는 오른쪽 클릭
+                // 12-07: 트레이 아이콘 왼쪽 클릭으로 마을 창 띄우기/숨기기. 숨길 때는 화면이 저장 여부를 먼저 묻는다
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                        let app = tray.app_handle();
+                        if app.get_webview_window("main").is_some() {
+                            close_overlay(app);
+                        } else {
+                            let h = app.clone();
+                            std::thread::spawn(move || open_overlay(&h)); // 메뉴 핸들러와 같은 이유로 스레드에서 (wry#583)
+                        }
+                    }
+                })
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     // 메뉴 핸들러 안에서 창을 만들면 Windows에서 멈출 수 있어(wry#583) 스레드로 넘긴다
                     "summon" => {
