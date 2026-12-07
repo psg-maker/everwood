@@ -58,13 +58,16 @@ function sampleWalks() {
   }
 }
 sampleWalks();
-function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; frame: number; lift: number } {
+function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; frame: number; lift: number; lie?: boolean } {
   const loop = (tag: string, fps: number, n: number) => ({ img: strip(r, tag), frame: Math.floor(t * fps + hash(r.id, 0) * n) % n, lift: 0 });
   if (r.held) return loop("lifted", 8, 4); // 버둥
+  if (t < (r.napUntil ?? 0)) return { img: strip(r, "dropped"), frame: 2, lift: 0, lie: true }; // N1 길에서 쓰러져 잠: 옆으로 누운 채 머문다
   if (t < r.droppedUntil) {
     // 철푸덕 → 반쯤 → 기본. 앞 절반은 납작하게 머문다
     const p = 1 - (r.droppedUntil - t) / tbox.tuning.droppedSec;
-    return { img: strip(r, "dropped"), frame: p < 0.5 ? 0 : p < 0.75 ? 1 : 2, lift: 0 };
+    // 12-07: dropped 그림은 쭈그림→일어남뿐이라, 앞 절반은 서 있는 프레임을 옆으로 눕혀 철푸덕을 만든다
+    if (p < 0.5) return { img: strip(r, "dropped"), frame: 2, lift: 0, lie: true };
+    return { img: strip(r, "dropped"), frame: p < 0.75 ? 0 : 1, lift: 0 };
   }
   if (t < r.stunnedUntil) {
     // 충돌 반응 (R8, presentation collisionAnim): 멈춘 시간 동안 한 번 재생하고 마지막 프레임에 머문다
@@ -74,8 +77,8 @@ function frameOf(r: Readonly<Resident>, t: number): { img: HTMLImageElement; fra
   }
   if (r.task?.action === "Childcare" && r.task.phase === "perform") return loop("childcare", 4, 4);
   if (r.task?.action === "Socialize" && r.task.phase === "perform") return loop("talk", 4, 4);
-  if (r.task?.action === "Build" && r.task.phase === "perform") return loop("build", 6, 4);
-  const carrying = r.task?.action === "Slaughter" && r.task.stage === 2;
+  if ((r.task?.action === "Build" || r.task?.action === "Farm") && r.task.phase === "perform") return loop("build", 6, 4); // 논밭 일구기는 짓기 동작을 빌린다
+  const carrying = (r.task?.action === "Slaughter" && r.task.stage === 2) || ((r.task?.action === "Farm" || r.task?.action === "Cook") && r.task.stage === 1); // 고기·볍씨·쌀 나르기
   if ((r.task?.action === "Feed" || r.task?.action === "Herd") && r.task.phase === "perform") return loop("feed", 4, 4);
   const clock = walkClocks.get(r);
   if (clock?.walking) {
@@ -147,9 +150,9 @@ for (const [path, url] of Object.entries(import.meta.glob<string>("./assets/buil
   img.src = url;
   buildingImgs.set(path.slice(path.lastIndexOf("/") + 1, -4), img);
 }
-const drawCentered = (name: string, x: number, y: number) => {
-  const img = buildingImgs.get(name)!;
-  ctx.drawImage(img, Math.round(x - img.width / 2), Math.round(y - img.height / 2));
+const drawCentered = (name: string, x: number, y: number, k = 1) => {
+  const img = buildingImgs.get(name)!, w = Math.round(img.width * k), h = Math.round(img.height * k);
+  ctx.drawImage(img, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
 };
 
 function drawBuilding(b: Readonly<Building>, t: number) {
@@ -168,12 +171,28 @@ function drawBuilding(b: Readonly<Building>, t: number) {
   }
   if (b.fn === "Hearth") {
     drawCentered(`hearth_${Math.floor(t * 6) % 3}`, x, y); // 불꽃 3프레임
-    ctx.fillStyle = "#fff"; ctx.font = "10px monospace"; ctx.fillText(`고기 ${b.stock ?? 0}`, x - 16, y + 24); // 재고 (임시 표시)
+    // 재고: 문명 색(갈색) 상자 안에 밝은 글씨 (12-07: 흰 글씨는 밝은 바탕화면에서 안 보였다)
+    const lines = [`고기 ${b.stock ?? 0}`, `밥 ${b.rice ?? 0}`]; // 고기 아래 밥 (12-07)
+    ctx.font = "10px monospace";
+    const tw = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))), bx = Math.round(x - tw / 2 - 3), by = Math.round(y + 16);
+    ctx.fillStyle = "#2a1c10"; ctx.fillRect(bx - 1, by - 1, tw + 8, 26);
+    ctx.fillStyle = "#6b4a2c"; ctx.fillRect(bx, by, tw + 6, 24);
+    ctx.fillStyle = "#f3e6c8"; lines.forEach((l, i) => ctx.fillText(l, bx + 3, by + 10 + i * 12));
     return;
   }
   if (b.fn === "Dwelling") { drawCentered("house", x, y); return; }
   if (b.fn === "MainBuilding") { drawCentered("hut", x, y); return; }
   if (b.fn === "Butchery") { drawCentered("butchery", x, y); return; }
+  // 12-07 논밭: 단계마다 커진다 (56→70→84px). 익기 전엔 싹, 익으면 벼
+  if (b.fn === "Field") { drawCentered(sim.snapshot().time >= (b.ripeAt ?? Infinity) ? "field" : "field_growing", x, y, 1 + 0.25 * ((b.level ?? 1) - 1)); return; }
+  if (b.fn === "Granary") { // shortcut: 곳간 그림이 아직 없어 코드로 그린 임시 창고, Codex 그림이 오면 drawCentered로 바꾼다
+    ctx.fillStyle = "#2a1c10"; ctx.fillRect(x - 15, y - 9, 30, 20);
+    ctx.fillStyle = "#a0763f"; ctx.fillRect(x - 14, y - 8, 28, 18);
+    ctx.fillStyle = "#c9a25a"; ctx.beginPath(); ctx.moveTo(x - 18, y - 8); ctx.lineTo(x, y - 20); ctx.lineTo(x + 18, y - 8); ctx.fill();
+    ctx.fillStyle = "#4a3220"; ctx.fillRect(x - 4, y + 1, 8, 9);
+    ctx.font = "10px monospace"; ctx.fillStyle = "#2a1c10"; ctx.fillText(`쌀 ${b.grain ?? 0}`, x - 14, y + 22);
+    return;
+  }
 }
 // 우리 앞쪽 울타리: 가축을 뒤·앞 울타리 사이에 끼운다
 function drawPenFronts() {
@@ -234,13 +253,14 @@ function drawIcon(name: string, x: number, y: number) {
 // Wander·Idle은 비워 둔다 (300명이 모두 풍선을 달면 화면이 덮인다). 건물 안(Rest·Eat 수행)은 주민이 안 보여 풍선도 없다
 const ACT_ICON: Record<string, string> = {
   Build: "build", Eat: "eat", SeekShelter: "shelter", GoHomeTogether: "home", Socialize: "talk", Explore: "explore",
-  Herd: "herd", Feed: "feed", Childcare: "childcare", StayNear: "near",
+  Herd: "herd", Feed: "feed", Childcare: "childcare", StayNear: "near", Farm: "build", Cook: "carry",
 };
 let bubblesOn = true;
 function bubbleIcon(r: Readonly<Resident>): string | undefined {
   const tk = r.task;
   if (!tk) return undefined;
   if (tk.action === "Slaughter") return tk.stage === 2 ? "carry" : "herd"; // 운반 / 데려가기. 도축 장면은 표시하지 않는다 (C12)
+  if (tk.action === "Farm") return tk.stage === 1 ? "carry" : "build"; // 수확 / 볍씨 나르기
   return ACT_ICON[tk.action];
 }
 // 화남: 욕설을 가린 듯한 "#!@" (12-07). 9×9 픽셀 그림을 코드로 만든다
@@ -274,7 +294,13 @@ function drawGraves(t: number) {
   for (let i = graves.length - 1; i >= 0; i--) {
     const g = graves[i]!;
     if (t >= g.until) { graves.splice(i, 1); continue; }
-    ctx.fillStyle = "#6a4a2a"; ctx.fillRect(Math.round(g.x) - 3, Math.round(g.y) - 3, 6, 3); // 6×3px 흙무덤
+    // 초록 풀무덤 (12-07: 흙색 6×3은 잘 안 보였다) + 작은 묘비
+    const x = Math.round(g.x), y = Math.round(g.y);
+    ctx.fillStyle = "#2f4a22"; ctx.fillRect(x - 6, y - 4, 12, 5); ctx.fillRect(x - 5, y - 5, 10, 1);
+    ctx.fillStyle = "#5f9a3c"; ctx.fillRect(x - 5, y - 4, 10, 4); ctx.fillRect(x - 4, y - 5, 8, 1);
+    ctx.fillStyle = "#86c05a"; ctx.fillRect(x - 3, y - 4, 4, 1);
+    ctx.fillStyle = "#3a3a40"; ctx.fillRect(x - 2, y - 11, 4, 7);
+    ctx.fillStyle = "#9a9aa4"; ctx.fillRect(x - 1, y - 10, 2, 5);
   }
 }
 
@@ -303,7 +329,18 @@ function loop(now: number) {
   drawRoads();
   for (const b of [...sim.snapshot().buildings.values()].sort((a, b) => a.y - b.y)) drawBuilding(b, t); // 위쪽 건물부터 (집 그림 44px가 간격 40px보다 넓어 겹친다)
   drawGraves(t);
-  for (const a of sim.snapshot().animals.values()) drawAnimal(a, t); // shortcut: 주민과 y 정렬을 합치지 않았다. 가축이 늘 주민 뒤에 그려진다
+  for (const { r, x, y } of drawOrder()) {
+    if (r.stage === "Baby") { drawBaby(r, x, y, t); continue; }
+    const { img, frame, lift, lie } = frameOf(r, t);
+    if (lie) { // 90° 눕힌다: 머리가 왼쪽, 몸은 발 높이(y) 위 바닥에 붙는다
+      ctx.save(); ctx.translate(Math.round(x - H / 2), Math.round(y)); ctx.rotate(Math.PI / 2 * -1);
+      ctx.drawImage(img, frame * 16, 0, 16, 24, 0, 0, W, H); ctx.restore();
+    } else ctx.drawImage(img, frame * 16, 0, 16, 24, Math.round(x - W / 2), Math.round(y - H) - lift * SCALE, W, H);
+    if (t < r.greetUntil) drawIcon("heart_small", x, y - H - 1); // 연인 인사 (양쪽에 작은 하트 2초)
+    else if (r.emotion?.kind === "Angry") drawBubble("angry", x, y - H - 1); // R8 화남: 욕설 가린 말풍선 (12-07, 이전 anger 아이콘 대신)
+    else if (bubblesOn && !r.held) { const ic = t < (r.napUntil ?? 0) ? "rest" : bubbleIcon(r); if (ic) drawBubble(ic, x, y - H - 1); }
+  }
+  for (const a of sim.snapshot().animals.values()) drawAnimal(a, t); // 12-07: 주민을 먼저, 가축을 나중에 그린다 (사용자 결정). shortcut: y 정렬은 합치지 않았다
   drawPenFronts();
   if (bubblesOn) for (const a of sim.snapshot().animals.values()) { // 가축: 풀 뜯기·쉬기만 (걷기는 비움)
     const ic = a.held || a.ledBy !== undefined ? undefined : a.state === "graze" ? "graze" : a.state === "rest" ? "rest" : undefined;
@@ -312,14 +349,6 @@ function loop(now: number) {
   }
   const animals = sim.snapshot().animals; // 도축된 가축의 방향 기록 정리 (오래 켜 두면 쌓인다)
   if (animalLastX.size > animals.size * 2 + 50) for (const id of animalLastX.keys()) if (!animals.has(id)) { animalLastX.delete(id); animalFacing.delete(id); }
-  for (const { r, x, y } of drawOrder()) {
-    if (r.stage === "Baby") { drawBaby(r, x, y, t); continue; }
-    const { img, frame, lift } = frameOf(r, t);
-    ctx.drawImage(img, frame * 16, 0, 16, 24, Math.round(x - W / 2), Math.round(y - H) - lift * SCALE, W, H);
-    if (t < r.greetUntil) drawIcon("heart_small", x, y - H - 1); // 연인 인사 (양쪽에 작은 하트 2초)
-    else if (r.emotion?.kind === "Angry") drawBubble("angry", x, y - H - 1); // R8 화남: 욕설 가린 말풍선 (12-07, 이전 anger 아이콘 대신)
-    else if (bubblesOn && !r.held) { const ic = bubbleIcon(r); if (ic) drawBubble(ic, x, y - H - 1); }
-  }
   drawFx(t);
 
   if (now - lastReport > 2000) {
@@ -338,10 +367,18 @@ function loop(now: number) {
     counts.delete("Baby");
     hudText.textContent = [
       `인구 ${rs.length} (어른 ${rs.length - babies} · 아기 ${babies}) · 커플 ${[...s.relations.values()].filter((x) => x.kind === "Romance").length}`,
-      `집 ${nb("Dwelling")} · 우리 ${nb("Enclosure")} · 가축 ${s.animals.size} · 고기 ${bs.reduce((n, b) => n + (b.stock ?? 0), 0)}`,
+      `집 ${nb("Dwelling")} · 우리 ${nb("Enclosure")} · 논밭 ${nb("Field")} · 가축 ${s.animals.size} · 고기 ${bs.reduce((n, b) => n + (b.stock ?? 0), 0)} · 밥 ${bs.reduce((n, b) => n + (b.rice ?? 0), 0)} · 곳간 쌀 ${bs.reduce((n, b) => n + (b.grain ?? 0), 0)}`,
       `하는 일: ${[...counts].map(([k, v]) => `${k} ${v}`).join(" · ")}`,
       `fps ${fps.toFixed(1)} · p95 ${p95.toFixed(1)}ms · 통과 ${passThrough ? "ON" : "OFF"}`,
     ].join("\n");
+    // 12-07 커플 목록: 이름이 없어 #id(성격)으로 적는다. 친밀도 높은 순, 같은 집에 살면 🏠
+    if (coupleBox.open) {
+      const who = (id: number) => { const r = s.residents.get(id); return r ? `#${id}(${PERS_KO[r.personality] ?? r.personality})` : `#${id}`; };
+      const cs = [...s.relations.values()].filter((x) => x.kind === "Romance").sort((a, b) => b.affinity - a.affinity);
+      coupleText.textContent = cs.length
+        ? cs.map((c) => { const a = s.residents.get(c.a), home = a?.home !== undefined && a.home === s.residents.get(c.b)?.home; return `${who(c.a)} ♥ ${who(c.b)} · 친밀 ${c.affinity.toFixed(2)}${home ? " 🏠" : ""}`; }).join("\n")
+        : "아직 없음";
+    }
     summonAnimalBtn.disabled = !bs.some((b) => b.fn === "Enclosure") || s.animals.size >= tbox.livestock.maxTotal;
     gaps.length = 0;
     lastReport = now;
@@ -364,7 +401,7 @@ async function startClickThrough() {
   setInterval(async () => {
     const c = await cursorPosition();
     const x = (c.x - origin.x) / scale, y = (c.y - origin.y) / scale;
-    const hit = held || pick(x, y) !== undefined || pickAnimal(x, y) !== undefined || overHud(x, y);
+    const hit = held || pick(x, y) !== undefined || pickAnimal(x, y) !== undefined || overHud(x, y) || !guide.hidden; // 가이드가 떠 있으면 클릭을 받는다
     if (hit === passThrough) {
       passThrough = !hit;
       await win.setIgnoreCursorEvents(passThrough);
@@ -382,6 +419,8 @@ if (inTauri) listen<string>("tray", ({ payload }) => {
 // 상태창 (12-06): 소환 버튼은 command로만 보낸다. 패널 위에서는 클릭 통과를 끈다
 const hud = document.querySelector<HTMLElement>("#hud")!;
 const hudText = document.querySelector<HTMLElement>("#hud-text")!;
+const coupleBox = document.querySelector<HTMLDetailsElement>("#couples")!;
+const coupleText = document.querySelector<HTMLElement>("#couple-text")!;
 const summonAnimalBtn = document.querySelector<HTMLButtonElement>("#summon-animal")!;
 const bubblesBtn = document.querySelector<HTMLButtonElement>("#toggle-bubbles")!;
 bubblesBtn.addEventListener("click", () => { bubblesOn = !bubblesOn; bubblesBtn.textContent = `말풍선 ${bubblesOn ? "끄기" : "켜기"}`; });
@@ -444,3 +483,20 @@ const release = () => {
 };
 stage.addEventListener("pointerup", release);
 stage.addEventListener("pointercancel", release);
+
+// 첫 실행 가이드 (12-07): 처음 한 번만 뜬다. 말풍선 그림 → 설명, 끌어서 옮기기 규칙
+const GUIDE: [string, string][] = [
+  ["build", "짓는 중 · 논밭 일구는 중"], ["eat", "화덕으로 먹으러 감"], ["shelter", "무서워서 집으로 피함"], ["home", "연인과 함께 귀가"],
+  ["talk", "이웃과 대화"], ["explore", "마을 밖 탐험"], ["herd", "가축을 우리로 데려감"], ["carry", "고기를 화덕으로 나름"],
+  ["feed", "가축 먹이 주기"], ["childcare", "아기 돌보기"], ["near", "아는 주민 곁에 머묾"], ["rest", "길에서 쓰러져 잠 · 가축 쉼"],
+  ["graze", "가축이 풀 뜯음"],
+];
+const guide = document.querySelector<HTMLElement>("#guide")!;
+document.querySelector("#guide-legend")!.append(...GUIDE.map(([ic, text]) => {
+  const li = document.createElement("li"), img = document.createElement("img");
+  img.src = icons.get(`act_${ic}`)?.src ?? ""; li.append(img, text); return li;
+}), Object.assign(document.createElement("li"), { textContent: "#!@ 화남 (부딪힘·들림)" }));
+if (!localStorage.getItem("everwood.guideSeen")) guide.hidden = false;
+document.querySelector("#guide-close")!.addEventListener("click", () => { guide.hidden = true; localStorage.setItem("everwood.guideSeen", "1"); });
+const PERS_KO: Record<string, string> = { Timid: "겁많음", Active: "활발", HotTempered: "다혈질", Easygoing: "느긋", Kind: "다정", Diligent: "성실" }; // 커플 목록용 (presentation label은 앱 타입에 없다)
+document.querySelector("#open-guide")!.addEventListener("click", () => { guide.hidden = false; }); // 첫 실행 뒤에도 상태창에서 다시 본다

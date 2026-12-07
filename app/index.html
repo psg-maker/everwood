@@ -11,12 +11,23 @@
   <body>
     <canvas id="stage"></canvas>
     <div id="hud">
-      <div class="hud-title">EVERWOOD 마을 <button id="hud-close" title="숨기기">×</button></div>
+      <div class="hud-title">EVERWOOD 마을 <button id="open-guide" title="가이드 다시 보기">?</button> <button id="hud-close" title="숨기기">×</button></div>
       <pre id="hud-text"></pre>
+      <details id="couples"><summary>커플 목록</summary><pre id="couple-text"></pre></details>
       <div class="hud-buttons">
         <button id="summon-resident">주민 소환</button>
         <button id="summon-animal">가축 소환</button>
         <button id="toggle-bubbles">말풍선 끄기</button>
+      </div>
+    </div>
+    <div id="guide" hidden>
+      <div class="guide-box">
+        <h2>EVERWOOD 안내</h2>
+        <p>주민과 가축은 <b>마우스로 끌어서 옮길 수 있어요</b>. 놓으면 주민은 철푸덕 넘어졌다 일어나요. 가축은 우리 안에 놓으면 그 우리에 들어가요.</p>
+        <p>건물은 들 수 없어요. 주민이 알아서 짓고 마을을 넓혀요.</p>
+        <h3>말풍선</h3>
+        <ul id="guide-legend"></ul>
+        <button id="guide-close">시작하기</button>
       </div>
     </div>
   </body>

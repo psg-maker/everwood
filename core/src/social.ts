@@ -60,9 +60,9 @@ export function breakupCheck(w: World, tbox: TBox, rng: Rng, time: number, event
 }
 
 // 연인 인사 (3.7): 우연히 가까이 마주친 연인이 둘 다 걷거나 서 있으면 2초 하트. 일하는 중·강제 상태면 안 한다. 커플마다 쿨다운
-const WORK = new Set(["Build", "Feed", "Herd", "Slaughter", "Childcare"]);
+const WORK = new Set(["Build", "Feed", "Herd", "Slaughter", "Childcare", "Farm"]);
 const free = (r: Resident, time: number) =>
-  !r.held && time >= r.droppedUntil && time >= r.stunnedUntil && time >= r.greetUntil &&
+  !r.held && time >= (r.napUntil ?? 0) && time >= r.droppedUntil && time >= r.stunnedUntil && time >= r.greetUntil &&
   (!r.task || r.task.action === "Idle" || (r.task.phase === "walk" && !WORK.has(r.task.action)));
 export function greetCheck(w: World, tbox: TBox, time: number): void {
   const R = tbox.relationship;

@@ -30,9 +30,24 @@ const buildingActionAllowed: Record<string, (w: World, r: Resident, bId: number,
     if (r.needs[APPETITE]! < tbox.tuning.eatMinAppetite) return false;
     let reserved = 0;
     for (const o of w.residents.values()) if (o.id !== r.id && o.task?.action === "Eat" && o.task.building === b) reserved++;
-    return (w.buildings.get(b)!.stock ?? 0) - reserved >= 1;
+    const h = w.buildings.get(b)!;
+    return (h.stock ?? 0) + (h.rice ?? 0) - reserved >= 1; // 12-07: 고기 또는 밥
   },
   Feed: (w, _r, b) => penAnimals(w, b).length > 0,
+  // 12-07 Farm: 익었고, 아무도 거두러 가지 않으며, 자리가 남은 곳간이 있을 때
+  Farm: (w, _r, b, tbox) => {
+    if (w.time < (w.buildings.get(b)!.ripeAt ?? Infinity)) return false;
+    for (const o of w.residents.values()) if (o.task?.action === "Farm" && o.task.stage === 0 && o.task.building === b) return false;
+    return [...w.buildings.values()].some((g) => g.fn === "Granary" && g.complete && (g.grain ?? 0) < tbox.tuning.granaryMax);
+  },
+  // 12-07 Cook: 곳간에 (다른 주민 몫을 뺀) 쌀이 한 솥 있고, 밥을 받을 화덕이 있을 때
+  Cook: (w, _r, b, tbox) => {
+    const T = tbox.tuning;
+    let going = 0;
+    for (const o of w.residents.values()) if (o.task?.action === "Cook") { if (o.task.stage === 0 && o.task.building === b) going++; }
+    if ((w.buildings.get(b)!.grain ?? 0) - going * T.cookBatch < T.cookBatch) return false;
+    return [...w.buildings.values()].some((h) => h.fn === "Hearth" && h.complete && (h.stock ?? 0) + (h.rice ?? 0) + T.cookBatch <= T.hearthStockMax);
+  },
   GoHomeTogether: (w, r, b) => livesWithPartner(w, r, b), // 같은 집에 사는 연인과 함께 귀가 (FR-15: 벡터로 고르는 자율 행동)
   Childcare: (w, r, b) => r.home === b && hasBabyAt(w, b),
 };
@@ -63,7 +78,7 @@ function slaughterTarget(w: World, tbox: TBox, taken: Set<number>): { x: number;
   const hearths = [...w.buildings.values()].filter((b) => b.fn === "Hearth" && b.complete);
   if (!hearths.length) return null;
   // 12-05: 화덕 재고 상한. 없으면 4×에서 855인분까지 쌓였다. 도축하러 가는 중인 고기까지 센다
-  let meat = hearths.reduce((n, b) => n + (b.stock ?? 0), 0);
+  let meat = hearths.reduce((n, b) => n + (b.stock ?? 0) + (b.rice ?? 0), 0); // 12-07: 밥도 같은 화덕 상한을 나눠 쓴다
   for (const r of w.residents.values()) if (r.task?.action === "Slaughter") meat += tbox.livestock.meatYield;
   if (meat + tbox.livestock.meatYield > hearths.length * tbox.tuning.hearthStockMax) return null;
   for (const a of w.animals.values()) {
@@ -170,8 +185,12 @@ export function siteNeeded(w: World, tbox: TBox): string | null {
   const perSpecies = 1 + Math.floor(adults / tbox.livestock.adultsPerExtraPen);
   const penCount = new Map<string, number>();
   for (const p of pens) { const s = penAnimals(w, p.id)[0]?.species; if (s) penCount.set(s, (penCount.get(s) ?? 0) + 1); }
-  if (pens.length && pens.every((p) => p.complete) &&
+  if (pens.length && pens.length < tbox.livestock.maxPens && pens.every((p) => p.complete) && // 12-07: 우리 상한
       [...w.animals.values()].some((a) => a.pen === undefined && (penCount.get(a.species) ?? 0) < perSpecies && !pens.some((p) => penAccepts(w, tbox, p, a.species)))) needs.push("Enclosure");
+  // 12-07 논밭: 화덕이 있고 성인 adultsPerField명마다 1곳
+  if (count("Hearth", true) > 0 && count("Field") < Math.min(tbox.tuning.maxFields, Math.floor(adults / tbox.tuning.adultsPerField))) needs.push("Field");
+  // 12-07 곳간: 논밭 fieldsPerGranary곳마다 1곳 (첫 논밭이 완공되면 바로 1곳)
+  if (count("Field", true) > 0 && count("Granary") < Math.ceil(count("Field") / tbox.tuning.fieldsPerGranary)) needs.push("Granary");
   // 빈 집(부지 포함) 수가 동거 대기 커플 수보다 적으면 집 부지 (U8). 집 수 상한 maxDwellings
   const lived = new Set([...w.residents.values()].map((r) => r.home));
   const emptyHomes = bs.filter((b) => b.fn === "Dwelling" && !lived.has(b.id)).length;

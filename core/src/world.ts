@@ -12,6 +12,11 @@ export interface Building {
   progress: number; // 누적 작업량(인·초). workRequired에 닿으면 완공. 중단돼도 남는다 (U8)
   parent?: number; // attachedTo: 마인드맵 부모. 움막은 없음
   stock?: number; // 화덕 고기 재고(인분). 도축 고기 +meatYield, 먹기 -1
+  rice?: number; // 화덕 밥 재고(인분). 밥 짓기 +cookBatch, 먹기 -1 (12-07)
+  grain?: number; // 곳간 쌀 (12-07)
+  level?: number; // 논밭 단계 1..fieldMaxLevel (12-07)
+  harvests?: number; // 논밭 누적 수확 횟수
+  ripeAt?: number; // 논밭이 익는 시각 (sim 시계)
   breedReadyAt?: number; // 우리: 이 시각 이후 번식 판정 (R14 쿨다운, 세월 시계)
   owners?: number[]; // 집 부지를 세울 때 정한 입주 예정 커플. 자기 집 건축 보너스 대상 (U6)
 }
@@ -39,6 +44,7 @@ export interface Task {
   building?: number;
   targetResident?: number;
   animal?: number; // Herd·Slaughter가 다루는 가축
+  amount?: number; // Farm이 나르는 쌀 (12-07)
   stage?: number; // 여러 구간 행동의 단계. Herd 0 가축에게 → 1 우리로, Slaughter 0 우리로 → 1 도축 건물로 → 2 고기 들고 화덕으로
   effects: NeedMap; // 고를 때 정해진 효과. 끼어들기 판정에서 현재 행동 점수를 다시 낼 때 쓴다
   phase: "walk" | "perform";
@@ -57,6 +63,7 @@ export interface Resident {
   held: boolean; // ForcedState(Held), C1
   stunnedUntil: number; // ForcedState(Stunned): 건물 충돌 연출 중 (C2)
   emotion: { kind: "Angry" | "Hurt"; until: number } | null; // R8. 화남은 온도 +0.05, 다혈질은 더 오래
+  napUntil?: number; // 길에서 쓰러져 자는 중 (규칙 N1). 이 시각까지 자율 행동 없음, 휴식 회복
   droppedUntil: number; // ForcedState(Dropped): 이 시각까지 철푸덕 후 일어나는 중, 자율 행동 없음 (C2와 같은 취급)
   home?: number; // livesIn. 없으면 움막 (U6)
   stage: "Baby" | "Adult"; // R10
@@ -200,15 +207,27 @@ export function placeSite(w: World, tbox: TBox, fn: string): { x: number; y: num
     const okPacked = (x: number, y: number) =>
       x >= s / 2 && x <= w.screen.w - s / 2 && y >= s / 2 && y <= w.screen.h - s / 2 && inTerritory(w, tbox, x, y) &&
       all.every((b) => dist(x, y, b.x, b.y) >= (tbox.buildings.get(b.fn)!.branch === "housing" ? s - 0.5 : gap / 2 - 0.5)); // 0.5: 부동소수 오차
-    for (const p of [root, ...sameBranch]) {
-      const [d, offs] = p === root ? [gap / 2, [0, 60, -60]] : [s, [0, 60, -60, 120, -120, 180]]; // 관청에서는 주거 쪽으로만: 화덕·목축 가지 자리를 막지 않게
-      for (const off of offs) {
-        const a = ((branchAngleDeg[branch]! + off) * Math.PI) / 180;
-        const x = p.x + d * Math.cos(a), y = p.y + d * Math.sin(a);
-        if (okPacked(x, y)) return { x, y, parent: p.id };
+    const city = () => {
+      for (const p of [root, ...sameBranch]) {
+        const [d, offs] = p === root ? [gap / 2, [0, 60, -60]] : [s, [0, 60, -60, 120, -120, 180]]; // 관청에서는 주거 쪽으로만: 화덕·목축 가지 자리를 막지 않게
+        for (const off of offs) {
+          const a = ((branchAngleDeg[branch]! + off) * Math.PI) / 180;
+          const x = p.x + d * Math.cos(a), y = p.y + d * Math.sin(a);
+          if (okPacked(x, y)) return { x, y, parent: p.id };
+        }
       }
-    }
-    return null;
+      return null;
+    };
+    // 12-07: 화덕 둘레에도 집을 두른다 (관청 곁 = 도시, 화덕 곁 = 농촌). 집을 번갈아 관청 쪽·화덕 쪽에 짓는다
+    const rural = () => {
+      for (const h of all.filter((b) => b.fn === "Hearth" && b.complete)) for (const d of [gap * 0.6, gap * 0.6 + s])
+        for (let k = 0; k < 12; k++) {
+          const a = (k * 30 * Math.PI) / 180, x = h.x + d * Math.cos(a), y = h.y + d * Math.sin(a);
+          if (okPacked(x, y)) return { x, y, parent: h.id };
+        }
+      return null;
+    };
+    return sameBranch.length % 2 ? rural() ?? city() : city() ?? rural();
   }
   // 12-07: 우리는 도축 건물(식량고)을 가운데 두고 둘레로 빙 둘러 짓는다 (8칸 → 그 바깥 16칸 ...). 칸 간격 = 울타리 폭 + buildingMarginPx.
   // 도축 건물이 아직 없으면 첫 우리를 가운데로 둔다. 가까운 고리부터, 같은 고리에서는 가까운 칸부터. 막힌 칸(화면·영역·다른 건물)은 건너뛴다
@@ -225,6 +244,27 @@ export function placeSite(w: World, tbox: TBox, fn: string): { x: number; y: num
       if (!ok(x, y)) continue;
       const parent = [o, ...pens].reduce((m, p) => (dist(x, y, p.x, p.y) < dist(x, y, m.x, m.y) ? p : m));
       return { x, y, parent: parent.id };
+    }
+    return null;
+  }
+  // 12-07: 논밭은 화덕 둘레 바깥 고리(농촌)에 둔다
+  if (fn === "Field") {
+    for (const h of all.filter((b) => b.fn === "Hearth")) for (const d of [gap * 1.2, gap * 1.8])
+      for (let k = 0; k < 12; k++) {
+        const a = ((k * 30 + 15) * Math.PI) / 180, x = h.x + d * Math.cos(a), y = h.y + d * Math.sin(a);
+        if (ok(x, y)) return { x, y, parent: h.id };
+      }
+    return null;
+  }
+  // 12-07: 곳간은 논밭과 그 화덕 사이(가운데부터 논밭 쪽으로)에 둔다. 막히면 논밭 둘레
+  if (fn === "Granary") {
+    for (const f of all.filter((b) => b.fn === "Field")) {
+      const h = all.find((b) => b.id === f.parent) ?? f;
+      for (const t of [0.5, 0.65, 0.35]) { const x = h.x + (f.x - h.x) * t, y = h.y + (f.y - h.y) * t; if (ok(x, y)) return { x, y, parent: f.id }; }
+      for (let k = 0; k < 12; k++) {
+        const a = (k * 30 * Math.PI) / 180, x = f.x + gap * 0.6 * Math.cos(a), y = f.y + gap * 0.6 * Math.sin(a);
+        if (ok(x, y)) return { x, y, parent: f.id };
+      }
     }
     return null;
   }

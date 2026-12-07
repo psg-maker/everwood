@@ -19,6 +19,9 @@ export interface Tuning {
   initialNeedMax: number; // 시작 주민의 시간형 욕구 n을 [0, 이 값)에서 뽑는다
   actionDurationSec: number; // 목적지 도착 후 수행 시간 기본값. 효과는 수행이 끝날 때 한 번에 준다 (총량 기준)
   reachPx: number; // 다른 주민을 따라갈 때 이 거리 안이면 도착
+  napRestAt: number; // 걷는 중 휴식 원값이 이 이상이면 길에서 쓰러져 잔다 (N1)
+  napSec: number;
+  napRecoverPerSec: number;
   droppedSec: number; // 놓인 뒤 철푸덕 → 일어나기 시간. 이 동안 자율 행동 없음
   footprintPx: number; // 건물 점유 영역 반지름. 걷다 이 원에 들어서면 충돌 판정 (3.7.1)
   stunnedSec: number; // 충돌 연출 시간 (C2)
@@ -36,6 +39,15 @@ export interface Tuning {
   housingSpacingPx: number; // 집끼리 간격 (다닥다닥 배치, 다른 건물과는 buildingSpacingPx 기준)
   residentsPerHearth: number;
   residentsPerButchery: number; // 성인 수가 도축 건물 수 × 이 값을 넘으면 도축 건물을 더 짓는다 (도축 처리량 병목) // 성인 수가 화덕 수 × 이 값을 넘으면 화덕을 더 짓는다 (화덕 접근 병목)
+  adultsPerField: number; // [제안 12-07] 성인 이 값마다 논밭 1곳
+  maxFields: number; // 논밭 수 상한
+  fieldGrowSec: number; // 논밭이 익는 시간
+  fieldYieldPerLevel: number; // 수확량 = 단계 × 이 값 (쌀 인분)
+  fieldHarvestsPerLevel: number; // 수확 이 횟수마다 한 단계 커진다
+  fieldMaxLevel: number;
+  fieldsPerGranary: number; // 논밭 이 수마다 곳간 1곳
+  granaryMax: number; // 곳간 1곳 쌀 상한
+  cookBatch: number; // 밥 짓기 1번 = 쌀 이만큼 → 밥 이만큼
   branchAngleDeg: Record<string, number>; // 마인드맵 가지 방향. 0 = 오른쪽, 90 = 아래 (화면 좌표)
   baseRisePerSec: NeedMap;
   safety: { collision: number; lifted: number; calmPerSec: number };
@@ -82,6 +94,7 @@ export interface LivestockRules {
   wanderPx: number; // 방목 가축이 한 번에 걷는 최대 거리
   penRoamPx: number; // 우리 안 가축이 우리 중심에서 벗어나는 최대 거리
   penHalfPx: number; // 우리 울타리 반폭 (정사각). 배치 간격(placeSite)과 앱 그림이 함께 쓴다. penRoamPx보다 커야 가축이 울타리 안에 있다
+  maxPens: number; // 우리 수 상한 (12-07 결정 13)
 }
 export interface RelationshipRules {
   affinityPerChat: number;
@@ -189,7 +202,7 @@ export function loadTBox(raw: unknown): TBox {
   const needs = list(root.needs, "needs");
   if (needs.join() !== NEED_DIMS.join()) err("needs", `코드의 차원 [${NEED_DIMS.join(", ")}]과 다름`);
 
-  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "footprintPx", "stunnedSec", "emotionSec", "buildingSpacingPx", "housingSpacingPx", "maxConcurrentSites", "buildersPerSite", "personalSpacePx", "hearthStockMax", "buildingMarginPx", "roadWidthPx", "roadSpeedMul", "adultsPerSpareHome", "eatMinAppetite", "residentsPerHearth", "residentsPerButchery", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
+  const t = obj(root.tuning, "tuning", ["effectsSumMax", "idleScore", "keepBonus", "distanceCost", "angryTemperatureBonus", "reevaluateSec", "walkSpeedPxPerSec", "crowdCellPx", "crowdMax", "buildingBumpChance", "initialNeedMax", "actionDurationSec", "reachPx", "droppedSec", "napRestAt", "napSec", "napRecoverPerSec", "footprintPx", "stunnedSec", "emotionSec", "buildingSpacingPx", "housingSpacingPx", "maxConcurrentSites", "buildersPerSite", "personalSpacePx", "hearthStockMax", "buildingMarginPx", "roadWidthPx", "roadSpeedMul", "adultsPerSpareHome", "eatMinAppetite", "residentsPerHearth", "residentsPerButchery", "adultsPerField", "maxFields", "fieldGrowSec", "fieldYieldPerLevel", "fieldHarvestsPerLevel", "fieldMaxLevel", "fieldsPerGranary", "granaryMax", "cookBatch", "branchAngleDeg", "baseRisePerSec", "safety", "moveDrainPer100px"]);
   const s = obj(t.safety, "tuning.safety", ["collision", "lifted", "calmPerSec"]);
   const tuning: Tuning = {
     effectsSumMax: num(t.effectsSumMax, "tuning.effectsSumMax", 0.0001),
@@ -206,6 +219,9 @@ export function loadTBox(raw: unknown): TBox {
     actionDurationSec: num(t.actionDurationSec, "tuning.actionDurationSec"),
     reachPx: num(t.reachPx, "tuning.reachPx", 1),
     droppedSec: num(t.droppedSec, "tuning.droppedSec"),
+    napRestAt: num(t.napRestAt, "tuning.napRestAt"),
+    napSec: num(t.napSec, "tuning.napSec"),
+    napRecoverPerSec: num(t.napRecoverPerSec, "tuning.napRecoverPerSec"),
     footprintPx: num(t.footprintPx, "tuning.footprintPx", 1),
     stunnedSec: num(t.stunnedSec, "tuning.stunnedSec"),
     emotionSec: num(t.emotionSec, "tuning.emotionSec"),
@@ -221,6 +237,15 @@ export function loadTBox(raw: unknown): TBox {
     eatMinAppetite: num(t.eatMinAppetite, "tuning.eatMinAppetite", 0, 1),
     housingSpacingPx: num(t.housingSpacingPx, "tuning.housingSpacingPx", 1),
     residentsPerButchery: num(t.residentsPerButchery, "tuning.residentsPerButchery", 1),
+    adultsPerField: num(t.adultsPerField, "tuning.adultsPerField", 1),
+    maxFields: num(t.maxFields, "tuning.maxFields", 0),
+    fieldGrowSec: num(t.fieldGrowSec, "tuning.fieldGrowSec", 1),
+    fieldYieldPerLevel: num(t.fieldYieldPerLevel, "tuning.fieldYieldPerLevel", 1),
+    fieldHarvestsPerLevel: num(t.fieldHarvestsPerLevel, "tuning.fieldHarvestsPerLevel", 1),
+    fieldMaxLevel: num(t.fieldMaxLevel, "tuning.fieldMaxLevel", 1),
+    fieldsPerGranary: num(t.fieldsPerGranary, "tuning.fieldsPerGranary", 1),
+    granaryMax: num(t.granaryMax, "tuning.granaryMax", 1),
+    cookBatch: num(t.cookBatch, "tuning.cookBatch", 1),
     residentsPerHearth: num(t.residentsPerHearth, "tuning.residentsPerHearth", 1),
     branchAngleDeg: Object.fromEntries(Object.entries(isObj(t.branchAngleDeg) ? t.branchAngleDeg : (err("tuning.branchAngleDeg", "객체가 아님"), {})).filter(([k]) => !k.startsWith("_")).map(([k, v]) => [k, num(v, `tuning.branchAngleDeg.${k}`, -360, 360)])),
     baseRisePerSec: needMap(t.baseRisePerSec, "tuning.baseRisePerSec"),
@@ -322,7 +347,7 @@ export function loadTBox(raw: unknown): TBox {
   const buildEffects = needMap(root.buildEffects, "buildEffects");
   for (const b of buildings.values()) capCheck(sumMaps(buildEffects, b.buildBonusForOwner ?? {}), `Build(${b.id}, 자기 건물)`);
 
-  const l = obj(root.livestock, "livestock", ["species", "meatYield", "breedIntervalSec", "breedChance", "breedCooldownSec", "pairsKeptPerPen", "adultsPerExtraPen", "spawnIntervalSec", "maxTotal", "firstPenPopulation", "speedPxPerSec", "stateMinSec", "stateMaxSec", "wanderPx", "penRoamPx", "penHalfPx"]);
+  const l = obj(root.livestock, "livestock", ["species", "meatYield", "breedIntervalSec", "breedChance", "breedCooldownSec", "pairsKeptPerPen", "adultsPerExtraPen", "spawnIntervalSec", "maxTotal", "firstPenPopulation", "speedPxPerSec", "stateMinSec", "stateMaxSec", "wanderPx", "penRoamPx", "penHalfPx", "maxPens"]);
   const livestock: LivestockRules = {
     species: list(l.species, "livestock.species").map(String),
     meatYield: num(l.meatYield, "livestock.meatYield", 1),
@@ -340,6 +365,7 @@ export function loadTBox(raw: unknown): TBox {
     wanderPx: num(l.wanderPx, "livestock.wanderPx", 1),
     penRoamPx: num(l.penRoamPx, "livestock.penRoamPx", 1),
     penHalfPx: num(l.penHalfPx, "livestock.penHalfPx", 1),
+    maxPens: num(l.maxPens, "livestock.maxPens", 1),
   };
 
   const r = obj(root.relationship, "relationship", ["affinityPerChat", "partnerWeightPerAffinity", "decayPerMin", "quarrelPenalty", "romanceThreshold", "romanceChancePerChat", "breakupThreshold", "breakupCheckSec", "breakupChance", "rebondCooldownSec", "greetDistancePx", "greetDurationSec", "greetCooldownSec", "inviteSec", "inviteBonus"]);

@@ -143,6 +143,8 @@ html, body {
 #hud[hidden] { display: none; }
 .hud-title { cursor: move; user-select: none; touch-action: none; font-weight: bold; font-size: 13px; border-bottom: 2px solid #8a6a44; padding-bottom: 4px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
 #hud-text { margin: 0; white-space: pre-wrap; font: inherit; }
+#couple-text { margin: 4px 0 0; max-height: 160px; overflow-y: auto; white-space: pre; font: inherit; }
+#couples summary { cursor: pointer; margin-top: 6px; }
 .hud-buttons { display: flex; gap: 8px; margin-top: 8px; }
 #hud button {
   font: 12px monospace;
@@ -155,4 +157,15 @@ html, body {
 }
 #hud button:active { box-shadow: inset 2px 2px 0 #b8935a; }
 #hud button:disabled { opacity: 0.5; cursor: default; }
-#hud #hud-close { padding: 0 6px; line-height: 16px; }
+#hud #hud-close, #hud #open-guide { padding: 0 6px; line-height: 16px; }
+
+/* 첫 실행 가이드 (12-07) */
+#guide { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.35); pointer-events: auto; }
+#guide[hidden] { display: none; }
+.guide-box { background: #f3e6c8; color: #2a1c10; border: 3px solid #6b4a2c; border-radius: 6px; padding: 16px 20px; max-width: 420px; max-height: 80vh; overflow-y: auto; font: 13px/1.5 sans-serif; }
+.guide-box h2 { margin: 0 0 8px; font-size: 16px; }
+.guide-box h3 { margin: 12px 0 4px; font-size: 14px; }
+#guide-legend { list-style: none; padding: 0; margin: 0; columns: 2; }
+#guide-legend li { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+#guide-legend img { width: 18px; height: 18px; image-rendering: pixelated; }
+#guide-close { margin-top: 12px; }

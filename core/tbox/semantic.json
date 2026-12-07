@@ -16,7 +16,10 @@
     "initialNeedMax": 0.5,
     "actionDurationSec": 16,
     "reachPx": 24,
-    "droppedSec": 0.6,
+    "droppedSec": 1.5,
+    "napRestAt": 0.9,
+    "napSec": 10,
+    "napRecoverPerSec": 0.06,
     "footprintPx": 16,
     "stunnedSec": 1.5,
     "emotionSec": 20,
@@ -33,7 +36,16 @@
     "eatMinAppetite": 0.7,
     "residentsPerHearth": 50,
     "residentsPerButchery": 100,
-    "branchAngleDeg": { "center": 90, "housing": 180, "livestock": 0 },
+    "adultsPerField": 40,
+    "maxFields": 8,
+    "fieldGrowSec": 120,
+    "fieldYieldPerLevel": 2,
+    "fieldHarvestsPerLevel": 3,
+    "fieldMaxLevel": 3,
+    "fieldsPerGranary": 4,
+    "granaryMax": 200,
+    "cookBatch": 10,
+    "branchAngleDeg": { "center": 90, "housing": 180, "livestock": 0, "farm": 90 },
     "baseRisePerSec": {
       "rest": 0.003333,
       "appetite": 0.001667,
@@ -79,7 +91,9 @@
     { "id": "Build", "needsBuilding": true, "drainPerSec": { "appetite": 0.008333, "rest": 0.011111 }, "_note": "drain 결정 예시값: 식욕 +1/120초, 휴식 +1/90초" },
     { "id": "Feed", "needsBuilding": true },
     { "id": "Herd", "needsBuilding": true },
-    { "id": "Slaughter", "needsBuilding": true }
+    { "id": "Slaughter", "needsBuilding": true },
+    { "id": "Farm", "needsBuilding": true, "_note": "[결정 12-07] 익은 논밭을 수확해 곳간으로 나른다" },
+    { "id": "Cook", "needsBuilding": true, "_note": "[결정 12-07] 곳간 쌀을 화덕으로 가져가 밥을 짓는다 (cookBatch 인분)" }
   ],
 
   "buildings": [
@@ -113,6 +127,16 @@
       "id": "Butchery", "branch": "livestock", "territoryRadius": 120, "capacity": 2, "workRequired": 60,
       "affords": { "Slaughter": { "production": 0.8 } },
       "_note": "효과값·capacity [제안]"
+    },
+    {
+      "id": "Field", "branch": "farm", "territoryRadius": 120, "capacity": 3, "workRequired": 45,
+      "affords": { "Farm": { "production": 0.6 } },
+      "_note": "[결정 12-07] 논밭: 화덕 둘레(농촌). fieldGrowSec마다 익고, 수확량 = 단계 × fieldYieldPerLevel. 수확 fieldHarvestsPerLevel번마다 한 단계 커진다(최대 fieldMaxLevel). 수치는 [제안]"
+    },
+    {
+      "id": "Granary", "branch": "farm", "territoryRadius": 120, "capacity": 3, "workRequired": 60,
+      "affords": { "Cook": { "production": 0.5 } },
+      "_note": "[결정 12-07] 곳간: 쌀 저장 (granaryMax). 논밭 fieldsPerGranary곳마다 1곳 [제안]"
     }
   ],
   "buildEffects": { "production": 1.0 },
@@ -134,6 +158,7 @@
     "wanderPx": 60,
     "penRoamPx": 36,
     "penHalfPx": 44,
+    "maxPens": 13,
     "_note": "species~firstPenPopulation은 U7 결정값. [결정 12-04] 우리마다 번식 쌍 늘리기: pairsKeptPerPen 2 [제안] (C9 우리 단위, 설계 3.7.0). [제안, 12-04 6단계] 걷기 20px/s, 상태 3~8초, 방목 한 번 60px, 우리 안 24px"
   },
 

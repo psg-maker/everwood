@@ -5,6 +5,7 @@ import { candidates, siteNeeded, type Candidate, type TickCache } from "./rules.
 import { breedPens, canSlaughter, deliveryHearth, penAccepts, spawnAnimal, stepAnimals } from "./livestock.ts";
 import { breakUp, breakupCheck, chatted, decayAffinity, greetCheck, moveIn, waitingCouples } from "./social.ts";
 import { clampToScreen, crowdGrid, onRoad, roads, separate, dist, placeSite, territoryPoint, type Animal, type Building, type Relationship, type Resident, type Rng, type SimEvent, type Task, type World } from "./world.ts";
+const REST = NEED_DIMS.indexOf("rest");
 
 export const DT = 1 / 30; // 고정 틱 (HLD 4절). 그래서 step()은 dt 인자를 받지 않는다
 
@@ -122,7 +123,7 @@ export function createSim(opts: SimOptions) {
 
   const taskFrom = (c: Candidate): Task => ({
     action: c.action, x: c.x, y: c.y, building: c.building, targetResident: c.targetResident, animal: c.animal,
-    stage: c.animal !== undefined ? 0 : undefined, effects: c.effects, phase: "walk", performLeft: 0,
+    stage: c.animal !== undefined || c.action === "Farm" || c.action === "Cook" ? 0 : undefined, effects: c.effects, phase: "walk", performLeft: 0,
   });
   const idle = (r: Resident): Task => ({ action: "Idle", x: r.x, y: r.y, effects: {}, phase: "perform", performLeft: T.reevaluateSec });
 
@@ -146,7 +147,9 @@ export function createSim(opts: SimOptions) {
     b.progress += DT;
     if (b.progress < tbox.buildings.get(b.fn)!.workRequired) return true;
     b.complete = true;
-    if (b.fn === "Hearth") b.stock = 0;
+    if (b.fn === "Hearth") { b.stock = 0; b.rice = 0; }
+    if (b.fn === "Field") { b.level = 1; b.harvests = 0; b.ripeAt = time + T.fieldGrowSec; }
+    if (b.fn === "Granary") b.grain = 0;
     events.push({ type: "BuildingCompleted", id: b.id });
     for (const o of w.residents.values()) {
       if (o.task?.building === bId && o.task.action === "Build" && o.task.phase === "perform") { applyEffects(o, o.task.effects); o.task = null; }
@@ -158,6 +161,21 @@ export function createSim(opts: SimOptions) {
     let best: Building | undefined;
     for (const b of w.buildings.values())
       if (b.fn === "Hearth" && b.complete && (!best || dist(x, y, b.x, b.y) < dist(x, y, best.x, best.y))) best = b;
+    return best;
+  };
+
+  // 12-07: 자리가 남은 가장 가까운 곳간 / 밥을 지을 화덕(재고가 가장 적고 상한 아래)
+  const granaryFor = (x: number, y: number) => {
+    let best: Building | undefined;
+    for (const b of w.buildings.values())
+      if (b.fn === "Granary" && b.complete && (b.grain ?? 0) < T.granaryMax && (!best || dist(x, y, b.x, b.y) < dist(x, y, best.x, best.y))) best = b;
+    return best;
+  };
+  const cookHearth = () => {
+    let best: Building | undefined;
+    const food = (b: Building) => (b.stock ?? 0) + (b.rice ?? 0);
+    for (const b of w.buildings.values())
+      if (b.fn === "Hearth" && b.complete && food(b) + T.cookBatch <= T.hearthStockMax && (!best || food(b) < food(best))) best = b;
     return best;
   };
 
@@ -180,6 +198,30 @@ export function createSim(opts: SimOptions) {
       a.ledBy = r.id; a.pen = undefined; task.stage = 1; task.x = butchery.x; task.y = butchery.y;
       return false;
     }
+    // 12-07 벼농사: 논밭 수확 → 곳간, 곳간 쌀 → 화덕에서 밥 짓기
+    if (task.action === "Farm" && task.stage === 0) {
+      const f = w.buildings.get(task.building!);
+      if (!f || time < (f.ripeAt ?? Infinity)) { r.task = null; return false; } // 그새 다른 주민이 거뒀다
+      return true;
+    }
+    if (task.action === "Farm" && task.stage === 1) {
+      const g = granaryFor(r.x, r.y); // 도착한 곳 = 고를 때 정한 곳간 (building은 논밭으로 둔다: 곳간 수용량을 운반꾼이 차지하지 않게)
+      if (g) g.grain = Math.min(T.granaryMax, (g.grain ?? 0) + (task.amount ?? 0));
+      r.task = null;
+      return false;
+    }
+    if (task.action === "Cook" && task.stage === 0) {
+      const g = w.buildings.get(task.building!), h = cookHearth();
+      if (!g || (g.grain ?? 0) < T.cookBatch || !h) { r.task = null; return false; }
+      g.grain! -= T.cookBatch; task.stage = 1; task.x = h.x; task.y = h.y; // 쌀을 들고 화덕으로. building은 곳간 그대로 (화덕 수용량은 먹는 주민 몫)
+      return false;
+    }
+    if (task.action === "Cook" && task.stage === 1) {
+      const h = nearestHearth(r.x, r.y);
+      if (h) h.rice = (h.rice ?? 0) + T.cookBatch; // 화덕에 앉혀 밥을 짓는다
+      r.task = null;
+      return false;
+    }
     if (task.action === "Slaughter" && task.stage === 2) {
       const h = nearestHearth(r.x, r.y); // 도착한 곳 = 고를 때 정한 화덕
       if (h) h.stock = (h.stock ?? 0) + L.meatYield; // 운반 끝: 화덕 재고 +10
@@ -193,7 +235,9 @@ export function createSim(opts: SimOptions) {
   function finish(r: Resident, task: Task): void {
     if (task.action === "Eat") {
       const h = w.buildings.get(task.building!);
-      if (h && (h.stock ?? 0) >= 1) { h.stock! -= 1; applyEffects(r, task.effects); } // 1인분 (U7). 그새 재고가 떨어졌으면 못 먹는다
+      // 1인분 (U7). 밥과 고기 중 많은 쪽을 먹는다. 그새 재고가 떨어졌으면 못 먹는다
+      if (h && (h.rice ?? 0) >= 1 && (h.rice ?? 0) >= (h.stock ?? 0)) { h.rice! -= 1; applyEffects(r, task.effects); }
+      else if (h && (h.stock ?? 0) >= 1) { h.stock! -= 1; applyEffects(r, task.effects); }
       r.task = null;
       return;
     }
@@ -201,6 +245,17 @@ export function createSim(opts: SimOptions) {
     if (task.action === "Socialize" && task.targetResident !== undefined) {
       const o = w.residents.get(task.targetResident);
       if (o) chatted(w, tbox, r, o, rng, time, events);
+    }
+    if (task.action === "Farm" && task.stage === 0) {
+      const f = w.buildings.get(task.building!)!;
+      task.amount = f.level! * T.fieldYieldPerLevel;
+      f.harvests = f.harvests! + 1;
+      if (f.harvests % T.fieldHarvestsPerLevel === 0) f.level = Math.min(T.fieldMaxLevel, f.level! + 1); // 서서히 커진다
+      f.ripeAt = time + T.fieldGrowSec;
+      const g = granaryFor(r.x, r.y);
+      if (!g) { r.task = null; return; }
+      task.stage = 1; task.phase = "walk"; task.x = g.x; task.y = g.y; // 볍씨를 들고 곳간으로
+      return;
     }
     if (task.action === "Slaughter" && task.stage === 1) {
       w.animals.delete(task.animal!); // C12: 장면은 그리지 않는다
@@ -296,6 +351,9 @@ export function createSim(opts: SimOptions) {
   function stepResident(r: Resident, crowd: Map<number, number>): void {
     if (r.stage === "Baby") { if (!r.held) stepBaby(r); return; } // 들린 아기는 커서를 따른다 (C1)
     // 강제 상태(들림·놓임·충돌)와 연인 인사 동안은 멈춘다. 하던 일은 그대로 두고 끝나면 이어 간다
+    // N1 길에서 낮잠: 걷다가 휴식이 한계에 닿으면 그 자리에 쓰러져 잔다. 하던 일은 버리고 깨면 새로 고른다
+    if (!r.held && r.task?.phase === "walk" && r.needs[REST]! >= T.napRestAt && time >= r.droppedUntil) { r.napUntil = time + T.napSec; r.task = null; }
+    if (time < (r.napUntil ?? 0)) { r.needs[REST] = Math.max(0, r.needs[REST]! - T.napRecoverPerSec * DT); return; }
     if (r.held || time < r.droppedUntil || time < r.stunnedUntil || time < r.greetUntil) { riseNeeds(tbox, r, DT, 0); return; }
     if (r.emotion && time >= r.emotion.until) r.emotion = null;
     if (!r.task) choose(r, candidates(w, tbox, r, rng, crowd, cache));
@@ -416,7 +474,7 @@ export function createSim(opts: SimOptions) {
         const r = w.residents.get(cmd.id);
         if (!r || heldId !== undefined) return;
         r.held = true;
-        r.task = null; // C1: 들린 동안 자율 행동 없음. 데려가던 가축은 stepAnimals가 풀어 준다, 나르던 고기는 사라진다
+        r.task = null; r.napUntil = undefined; // C1: 들린 동안 자율 행동 없음. 데려가던 가축은 stepAnimals가 풀어 준다, 나르던 고기는 사라진다
         r.needs[NEED_DIMS.indexOf("safety")] = Math.min(1, r.needs[NEED_DIMS.indexOf("safety")]! + T.safety.lifted);
         heldId = r.id;
       } else if (cmd.type === "pickAnimal") {

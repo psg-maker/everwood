@@ -108,8 +108,8 @@ test("C1: 들린 주민은 후보가 없고, pick하면 안전이 오르며, dro
   assert.deepEqual([held.x, held.y], [screen.w, 0]); // 화면 밖으로는 못 끈다
   assert.ok(held.needs[ix("safety")]! > 0.5);
   sim.command({ type: "drop" });
-  run(sim, 0.5);
-  assert.equal(sim.snapshot().residents.get(id)!.task, null); // 철푸덕(0.6초) 동안은 행동하지 않는다
+  run(sim, tbox.tuning.droppedSec - 0.1);
+  assert.equal(sim.snapshot().residents.get(id)!.task, null); // 철푸덕(droppedSec) 동안은 행동하지 않는다
   run(sim, 0.5);
   assert.notEqual(sim.snapshot().residents.get(id)!.task, null);
 });
@@ -411,7 +411,7 @@ test("세월 (12-05 배속 없음, 이전 4× 값이 기본): 연애·출생·�
 });
 
 // 12-05 빈 집 미리 짓기(adultsPerSpareHome)를 끈 TBox: 건물 수 규칙만 따로 본다
-const noSpare = (() => { const raw = JSON.parse(readFileSync(new URL("../tbox/semantic.json", import.meta.url), "utf8")); raw.tuning.adultsPerSpareHome = 1e9; return loadTBox(raw); })();
+const noSpare = (() => { const raw = JSON.parse(readFileSync(new URL("../tbox/semantic.json", import.meta.url), "utf8")); raw.tuning.adultsPerSpareHome = 1e9; raw.tuning.adultsPerField = 1e9; return loadTBox(raw); })();
 
 test("도축 건물 추가: 성인이 도축 건물 수 × residentsPerButchery를 넘으면 도축 건물 부지", () => {
   const N = tbox.tuning.residentsPerButchery;
@@ -483,7 +483,7 @@ test("겹침 (12-05): 걷지 않는 주민끼리는 personalSpacePx 안으로 �
     const still = [...sim.snapshot().residents.values()].filter((r) => !r.held && r.task?.phase !== "walk");
     for (const a of still) for (const b of still) if (a.id < b.id) worst = Math.min(worst, Math.hypot(a.x - b.x, a.y - b.y));
   }
-  assert.ok(worst >= tbox.tuning.personalSpacePx * 0.5, `가장 가까운 두 주민 ${worst.toFixed(1)}px`);
+  assert.ok(worst >= tbox.tuning.personalSpacePx * 0.5 - 1e-6, `가장 가까운 두 주민 ${worst.toFixed(1)}px`);
 });
 
 test("화덕 재고 (12-05): 재고가 hearthStockMax에 닿으면 도축 후보가 없다", () => {
@@ -595,4 +595,39 @@ test("R14 (12-07): 가축 전체 상한(maxTotal)에 닿으면 우리 안에서�
   for (let i = 0; w.animals.size < tbox.livestock.maxTotal - 1; i++) animal(w, 1000 + i, "Cow", "F"); // 방목 가축으로 상한 1마리 전까지 채운다
   assert.equal(breedPens(w, tbox, () => 0, 100).length, 1); // 쌍은 2개지만 1마리만 태어나고 상한에서 멈춘다
   assert.equal(w.animals.size, tbox.livestock.maxTotal);
+});
+
+test("벼농사 (12-07): 익은 논밭만 Farm 후보, 곳간 쌀이 한 솥이면 Cook 후보, 밥도 먹을 수 있다", () => {
+  const T = tbox.tuning;
+  const r = resident({ id: 1 });
+  const w = world([r]);
+  w.buildings.set(40, { id: 40, fn: "Hearth", x: 960, y: 636, complete: true, progress: 30, stock: 0, rice: 0 });
+  w.buildings.set(41, { id: 41, fn: "Field", x: 1100, y: 636, complete: true, progress: 45, level: 1, harvests: 0, ripeAt: w.time + 10 });
+  w.buildings.set(42, { id: 42, fn: "Granary", x: 1030, y: 636, complete: true, progress: 60, grain: 0 });
+  const acts = () => candidates(w, tbox, r, seededRng(1), crowdGrid(w, T.crowdCellPx)).map((c) => c.action);
+  assert.ok(!acts().includes("Farm")); // 아직 안 익었다
+  w.buildings.get(41)!.ripeAt = w.time;
+  assert.ok(acts().includes("Farm"));
+  assert.ok(!acts().includes("Cook"));
+  w.buildings.get(42)!.grain = T.cookBatch;
+  assert.ok(acts().includes("Cook"));
+  r.needs[ix("appetite")] = 1;
+  assert.ok(!acts().includes("Eat"));
+  w.buildings.get(40)!.rice = 1;
+  assert.ok(acts().includes("Eat"));
+});
+
+test("벼농사 (12-07): 논밭은 maxFields까지, 첫 논밭 완공 뒤 곳간", () => {
+  const raw = JSON.parse(readFileSync(new URL("../tbox/semantic.json", import.meta.url), "utf8"));
+  raw.tuning.adultsPerSpareHome = 1e9;
+  const tb = loadTBox(raw);
+  const N = tb.tuning.adultsPerField * (tb.tuning.maxFields + 3);
+  const w = world(Array.from({ length: N }, (_, i) => resident({ id: i + 1, sex: i % 2 ? "F" : "M" })));
+  for (let i = 0; i < 12; i++) w.buildings.set(40 + i, { id: 40 + i, fn: "Hearth", x: 300 + 120 * i, y: 900, complete: true, progress: 30, stock: 0 });
+  w.buildings.set(70, { id: 70, fn: "Enclosure", x: 1056, y: 300, complete: true, progress: 90 });
+  for (let i = 0; i < 4; i++) w.buildings.set(80 + i, { id: 80 + i, fn: "Butchery", x: 1300 + 100 * i, y: 200, complete: true, progress: 60 });
+  for (let i = 0; i < tb.tuning.maxFields; i++) w.buildings.set(100 + i, { id: 100 + i, fn: "Field", x: 200 + 150 * i, y: 700, complete: i > 0, progress: 0 });
+  w.buildings.set(200, { id: 200, fn: "Granary", x: 200, y: 600, complete: true, progress: 60, grain: 0 });
+  w.buildings.set(201, { id: 201, fn: "Granary", x: 500, y: 600, complete: true, progress: 60, grain: 0 });
+  assert.notEqual(siteNeeded(w, tb), "Field"); // 상한에 닿았다
 });
