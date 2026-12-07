@@ -155,7 +155,7 @@ function drawBuilding(b: Readonly<Building>, t: number) {
   if (b.fn === "Enclosure") {
     // 울타리: 사각형 테두리. shortcut: B안 pen.png는 마름모(66×76)라 지금의 사각 우리 영역(±penRoamPx)과 맞지 않는다. 우리 그림을 사각으로 다시 받거나 영역을 마름모로 바꿀 때까지 선으로 그린다
     ctx.strokeStyle = "#8a5a3a"; ctx.lineWidth = 2;
-    ctx.strokeRect(x - tbox.livestock.penRoamPx - 8, y - tbox.livestock.penRoamPx - 8, (tbox.livestock.penRoamPx + 8) * 2, (tbox.livestock.penRoamPx + 8) * 2);
+    const h = tbox.livestock.penHalfPx; ctx.strokeRect(x - h, y - h, h * 2, h * 2);
     return;
   }
   if (b.fn === "Hearth") {

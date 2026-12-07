@@ -187,7 +187,7 @@ export function placeSite(w: World, tbox: TBox, fn: string): { x: number; y: num
   if (!root) return null;
   const sameBranch = all.filter((b) => tbox.buildings.get(b.fn)!.branch === branch);
   // 12-05: 우리는 울타리 폭(penRoamPx 기준)이 커서 중심 간격만 보면 서로 붙거나 겹쳤다. 우리가 낀 쌍은 울타리 끝끼리 buildingMarginPx를 띄운다
-  const half = (f: string) => (f === "Enclosure" ? tbox.livestock.penRoamPx + 8 : 0); // 울타리 반폭 (앱 drawBuilding과 같은 값)
+  const half = (f: string) => (f === "Enclosure" ? tbox.livestock.penHalfPx : 0); // 울타리 반폭 (앱 drawBuilding도 같은 값을 쓴다)
   const need = (f: string) => (half(f) && half(fn) ? half(f) + half(fn) + tbox.tuning.buildingMarginPx : gap / 2);
   const ok = (x: number, y: number) =>
     x >= gap / 2 && x <= w.screen.w - gap / 2 && y >= gap / 2 && y <= w.screen.h - gap / 2 &&

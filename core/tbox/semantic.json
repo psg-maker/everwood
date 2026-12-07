@@ -133,6 +133,7 @@
     "stateMaxSec": 8,
     "wanderPx": 60,
     "penRoamPx": 36,
+    "penHalfPx": 44,
     "_note": "species~firstPenPopulation은 U7 결정값. [결정 12-04] 우리마다 번식 쌍 늘리기: pairsKeptPerPen 2 [제안] (C9 우리 단위, 설계 3.7.0). [제안, 12-04 6단계] 걷기 20px/s, 상태 3~8초, 방목 한 번 60px, 우리 안 24px"
   },
 

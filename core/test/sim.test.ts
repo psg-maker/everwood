@@ -543,3 +543,9 @@ test("상태창 소환: 주민은 바로 1명 늘고, 가축은 완공된 우리
   sim.command({ type: "summonAnimal" });
   assert.equal(sim.snapshot().animals.size, 0); // 시작할 때는 우리가 없다
 });
+
+test("TBox: 우리 반폭(penHalfPx)은 가축 배회 반경(penRoamPx)보다 커야 한다", () => {
+  const raw = JSON.parse(readFileSync(new URL("../tbox/semantic.json", import.meta.url), "utf8"));
+  raw.livestock.penHalfPx = raw.livestock.penRoamPx;
+  assert.throws(() => loadTBox(raw), /penHalfPx/);
+});

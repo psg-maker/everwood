@@ -81,6 +81,7 @@ export interface LivestockRules {
   stateMaxSec: number;
   wanderPx: number; // 방목 가축이 한 번에 걷는 최대 거리
   penRoamPx: number; // 우리 안 가축이 우리 중심에서 벗어나는 최대 거리
+  penHalfPx: number; // 우리 울타리 반폭 (정사각). 배치 간격(placeSite)과 앱 그림이 함께 쓴다. penRoamPx보다 커야 가축이 울타리 안에 있다
 }
 export interface RelationshipRules {
   affinityPerChat: number;
@@ -321,7 +322,7 @@ export function loadTBox(raw: unknown): TBox {
   const buildEffects = needMap(root.buildEffects, "buildEffects");
   for (const b of buildings.values()) capCheck(sumMaps(buildEffects, b.buildBonusForOwner ?? {}), `Build(${b.id}, 자기 건물)`);
 
-  const l = obj(root.livestock, "livestock", ["species", "meatYield", "breedIntervalSec", "breedChance", "breedCooldownSec", "pairsKeptPerPen", "adultsPerExtraPen", "spawnIntervalSec", "maxTotal", "firstPenPopulation", "speedPxPerSec", "stateMinSec", "stateMaxSec", "wanderPx", "penRoamPx"]);
+  const l = obj(root.livestock, "livestock", ["species", "meatYield", "breedIntervalSec", "breedChance", "breedCooldownSec", "pairsKeptPerPen", "adultsPerExtraPen", "spawnIntervalSec", "maxTotal", "firstPenPopulation", "speedPxPerSec", "stateMinSec", "stateMaxSec", "wanderPx", "penRoamPx", "penHalfPx"]);
   const livestock: LivestockRules = {
     species: list(l.species, "livestock.species").map(String),
     meatYield: num(l.meatYield, "livestock.meatYield", 1),
@@ -338,6 +339,7 @@ export function loadTBox(raw: unknown): TBox {
     stateMaxSec: num(l.stateMaxSec, "livestock.stateMaxSec", 0.0001),
     wanderPx: num(l.wanderPx, "livestock.wanderPx", 1),
     penRoamPx: num(l.penRoamPx, "livestock.penRoamPx", 1),
+    penHalfPx: num(l.penHalfPx, "livestock.penHalfPx", 1),
   };
 
   const r = obj(root.relationship, "relationship", ["affinityPerChat", "partnerWeightPerAffinity", "decayPerMin", "quarrelPenalty", "romanceThreshold", "romanceChancePerChat", "breakupThreshold", "breakupCheckSec", "breakupChance", "rebondCooldownSec", "greetDistancePx", "greetDurationSec", "greetCooldownSec", "inviteSec", "inviteBonus"]);
@@ -387,6 +389,7 @@ export function loadTBox(raw: unknown): TBox {
     babySpeedPxPerSec: num(q.babySpeedPxPerSec, "population.babySpeedPxPerSec", 0.0001),
   };
   if (population.initial > population.max) err("population.initial", "max보다 큼");
+  if (livestock.penHalfPx <= livestock.penRoamPx) err("livestock.penHalfPx", "penRoamPx 이하: 가축이 울타리 밖으로 나간다");
 
   if (errs.length) throw new TBoxError(errs);
   return { tuning, personalities, compatibility, actions, buildings, buildEffects, livestock, relationship, lifeTime, birth, population };
