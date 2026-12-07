@@ -12,6 +12,7 @@ use tauri::{
 static IDLE_MS: AtomicU64 = AtomicU64::new(10_000);
 
 /// 마지막 키보드·마우스 입력 이후 지난 시간(ms). 시스템 전체 기준이다.
+#[cfg(windows)]
 fn idle_ms() -> u64 {
     use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
@@ -25,7 +26,25 @@ fn idle_ms() -> u64 {
     }
 }
 
+// 12-07 macOS: CoreGraphics가 마지막 입력 이후 초를 준다 (새 라이브러리 없이 직접 연결)
+#[cfg(target_os = "macos")]
+fn idle_ms() -> u64 {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+    }
+    // 0 = kCGEventSourceStateCombinedSessionState, u32::MAX = kCGAnyInputEventType
+    let secs = unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) };
+    if secs.is_finite() && secs >= 0.0 { (secs * 1000.0) as u64 } else { 0 }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn idle_ms() -> u64 {
+    0 // 지원하지 않는 OS: 자동 소환 없음, 트레이 수동 소환만
+}
+
 /// 지금 오버레이를 띄워도 되는가. 전체 화면 앱(영상·게임·발표)이나 잠금 상태면 false.
+#[cfg(windows)]
 fn screen_is_free() -> bool {
     use windows_sys::Win32::UI::Shell::{
         SHQueryUserNotificationState, QUNS_ACCEPTS_NOTIFICATIONS, QUNS_QUIET_TIME,
@@ -34,6 +53,12 @@ fn screen_is_free() -> bool {
     // 실패하면 띄우지 않는다: 사용자 화면을 가리는 쪽이 더 나쁜 실패이기 때문
     let ok = unsafe { SHQueryUserNotificationState(&mut state) } == 0;
     ok && (state == QUNS_ACCEPTS_NOTIFICATIONS || state == QUNS_QUIET_TIME)
+}
+
+// shortcut: macOS 등은 전체 화면 앱 감지를 하지 않는다(간단한 대응 API가 없음). 영상 중에도 자동으로 뜰 수 있다, 사용자 불만이 나오면 CGWindowList로 구현
+#[cfg(not(windows))]
+fn screen_is_free() -> bool {
+    true
 }
 
 fn open_overlay(app: &AppHandle) {
