@@ -587,3 +587,12 @@ test("가축 들기 (12-07): 같은 종을 받는 우리 안에 놓으면 그 �
   sim.command({ type: "drop" });
   assert.equal(a.pen, undefined); // 우리 밖 = 방목
 });
+
+test("R14 (12-07): 가축 전체 상한(maxTotal)에 닿으면 우리 안에서도 번식하지 않는다", () => {
+  const w = world([]);
+  w.buildings.set(50, { id: 50, fn: "Enclosure", x: 0, y: 0, complete: true, progress: 90 });
+  animal(w, 1, "Pig", "M", 50); animal(w, 2, "Pig", "F", 50); animal(w, 3, "Pig", "M", 50); animal(w, 4, "Pig", "F", 50);
+  for (let i = 0; w.animals.size < tbox.livestock.maxTotal - 1; i++) animal(w, 1000 + i, "Cow", "F"); // 방목 가축으로 상한 1마리 전까지 채운다
+  assert.equal(breedPens(w, tbox, () => 0, 100).length, 1); // 쌍은 2개지만 1마리만 태어나고 상한에서 멈춘다
+  assert.equal(w.animals.size, tbox.livestock.maxTotal);
+});

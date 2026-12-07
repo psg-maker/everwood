@@ -102,7 +102,8 @@ export function breedPens(w: World, tbox: TBox, rng: Rng, time: number): Animal[
     // 12-04: 암수 쌍마다 따로 판정한다 (쌍 수 = 적은 성별 수). 쿨다운은 한 마리라도 태어나면 우리 전체에
     const pairs = Math.min(inside.filter((a) => a.sex === "M").length, inside.filter((a) => a.sex === "F").length);
     let any = false;
-    for (let i = 0; i < pairs && penAccepts(w, tbox, pen, inside[0]!.species); i++) {
+    // 12-07: 전체 상한(maxTotal)은 번식에도 건다. 전에는 등장(R15)에만 걸려 Runner에서 181마리(상한 150)까지 늘었다
+    for (let i = 0; i < pairs && w.animals.size < L.maxTotal && penAccepts(w, tbox, pen, inside[0]!.species); i++) {
       if (rng() >= L.breedChance) continue;
       born.push(newAnimal(w, tbox, rng, time, pen.x, pen.y, pen.id, inside[0]!.species));
       any = true;
