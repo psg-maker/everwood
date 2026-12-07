@@ -19,7 +19,7 @@
     "Enclosure":    { "label": "우리", "appearance": "pen" },
     "Butchery":     { "label": "도축 건물", "appearance": "butchery", "_note": "이름 미정 (U16)" }
   },
-  "graveVisibleSec": 120,
+  "graveVisibleSec": 10,
   "walk": { "fps": 8, "liftPx": 1, "reversalCosine": -0.5 },
   "_graveNote": "죽은 자리에 6×3px 흙무덤을 실제 시간 2분 동안 표시한다 (세월 배속과 무관)",
   "_shirtNote": "파랑·초록·빨강은 결정값(3.8절), 주황 기본색은 결정값(#e8883a). 노랑·분홍과 주황 그림자색은 12-04에 실제 스프라이트(codex_v2/generate_residents.ps1) 팔레트로 맞췄다. sprite = app/src/assets/residents/resident_{male|female}_{sprite}.png"

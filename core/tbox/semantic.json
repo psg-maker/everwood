@@ -149,7 +149,7 @@
     "breedCooldownSec": 15,
     "pairsKeptPerPen": 2,
     "adultsPerExtraPen": 100,
-    "spawnIntervalSec": 15,
+    "spawnIntervalSec": 30,
     "maxTotal": 150,
     "firstPenPopulation": 10,
     "speedPxPerSec": 20,
