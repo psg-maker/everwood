@@ -49,7 +49,7 @@ function herdTarget(w: World, tbox: TBox, r: Resident, pen: Building, taken: Set
   let best: { x: number; y: number; animal: number } | null = null, bd = Infinity;
   const accepts = new Map<string, boolean>(); // 받는지는 종에만 달렸다. 가축마다 다시 세면 방목 가축이 많을 때 틱 시간이 두 배가 됐다 (12-05)
   for (const a of loose) {
-    if (a.pen !== undefined || a.ledBy !== undefined || taken.has(a.id)) continue; // 틱 중에 우리에 들어간 가축도 거른다
+    if (a.pen !== undefined || a.ledBy !== undefined || a.held || taken.has(a.id)) continue; // 틱 중에 우리에 들어간 가축도 거른다
     if (!accepts.has(a.species)) accepts.set(a.species, penAccepts(w, tbox, pen, a.species));
     if (!accepts.get(a.species)) continue;
     const d = dist(r.x, r.y, a.x, a.y);

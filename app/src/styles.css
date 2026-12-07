@@ -141,7 +141,7 @@ html, body {
   padding: 10px 12px;
 }
 #hud[hidden] { display: none; }
-.hud-title { font-weight: bold; font-size: 13px; border-bottom: 2px solid #8a6a44; padding-bottom: 4px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+.hud-title { cursor: move; user-select: none; touch-action: none; font-weight: bold; font-size: 13px; border-bottom: 2px solid #8a6a44; padding-bottom: 4px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
 #hud-text { margin: 0; white-space: pre-wrap; font: inherit; }
 .hud-buttons { display: flex; gap: 8px; margin-top: 8px; }
 #hud button {

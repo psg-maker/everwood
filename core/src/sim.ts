@@ -2,7 +2,7 @@
 import { NEED_DIMS, type TBox } from "./ontology/tbox.ts";
 import { applyEffects, riseNeeds, temperature, utility, utilityPolicy, type DecisionPolicy } from "./agent.ts";
 import { candidates, siteNeeded, type Candidate, type TickCache } from "./rules.ts";
-import { breedPens, canSlaughter, deliveryHearth, spawnAnimal, stepAnimals } from "./livestock.ts";
+import { breedPens, canSlaughter, deliveryHearth, penAccepts, spawnAnimal, stepAnimals } from "./livestock.ts";
 import { breakUp, breakupCheck, chatted, decayAffinity, greetCheck, moveIn, waitingCouples } from "./social.ts";
 import { clampToScreen, crowdGrid, onRoad, roads, separate, dist, placeSite, territoryPoint, type Animal, type Building, type Relationship, type Resident, type Rng, type SimEvent, type Task, type World } from "./world.ts";
 
@@ -22,6 +22,7 @@ export function seededRng(seed: number): Rng {
 
 export type Command =
   | { type: "pick"; id: number }
+  | { type: "pickAnimal"; id: number } // 12-07: 가축 들기. moveTo·drop은 주민과 같이 쓴다
   | { type: "moveTo"; x: number; y: number }
   | { type: "drop" }
   | { type: "breakup"; id: number } // 상태창 "헤어지게 하기" (3.7 이별, 유저 원인)
@@ -57,6 +58,7 @@ export function createSim(opts: SimOptions) {
   let life = 0;
   let events: SimEvent[] = [];
   let heldId: number | undefined;
+  let heldAnimal: number | undefined;
 
   // 움막은 메인 모니터 중앙에 완공 상태로 시작한다 (U8 마인드맵 루트)
   const hut: Building = { id: w.nextId++, fn: "MainBuilding", x: opts.screen.w / 2, y: opts.screen.h / 2, complete: true, progress: 0 };
@@ -417,6 +419,12 @@ export function createSim(opts: SimOptions) {
         r.task = null; // C1: 들린 동안 자율 행동 없음. 데려가던 가축은 stepAnimals가 풀어 준다, 나르던 고기는 사라진다
         r.needs[NEED_DIMS.indexOf("safety")] = Math.min(1, r.needs[NEED_DIMS.indexOf("safety")]! + T.safety.lifted);
         heldId = r.id;
+      } else if (cmd.type === "pickAnimal") {
+        const a = w.animals.get(cmd.id);
+        if (!a || heldId !== undefined || heldAnimal !== undefined) return;
+        for (const r of w.residents.values()) if (r.task?.animal === a.id) r.task = null; // 데려가거나 잡으러 가던 주민은 다시 고른다
+        a.held = true; a.ledBy = undefined; a.pen = undefined; a.state = "rest";
+        heldAnimal = a.id;
       } else if (cmd.type === "breakup") {
         const a = w.residents.get(cmd.id), b = a?.partner !== undefined ? w.residents.get(a.partner) : undefined;
         if (a && b) breakUp(w, tbox, a, b, "User", rng, time, events);
@@ -427,7 +435,17 @@ export function createSim(opts: SimOptions) {
       } else if (cmd.type === "moveTo") {
         const r = heldId !== undefined ? w.residents.get(heldId) : undefined;
         if (r) Object.assign(r, clampToScreen(w, cmd.x, cmd.y));
+        const a = heldAnimal !== undefined ? w.animals.get(heldAnimal) : undefined;
+        if (a) { Object.assign(a, clampToScreen(w, cmd.x, cmd.y)); a.tx = a.x; a.ty = a.y; }
       } else {
+        const a = heldAnimal !== undefined ? w.animals.get(heldAnimal) : undefined;
+        if (a) { // 놓은 자리가 이 종을 받는 우리 안이면 그 우리 가축 (C10), 아니면 방목
+          a.held = false; a.state = "graze"; a.until = time + 1;
+          const h = tbox.livestock.penHalfPx;
+          const pen = [...w.buildings.values()].find((b) => Math.abs(a.x - b.x) <= h && Math.abs(a.y - b.y) <= h && penAccepts(w, tbox, b, a.species));
+          if (pen) a.pen = pen.id;
+        }
+        heldAnimal = undefined;
         const r = heldId !== undefined ? w.residents.get(heldId) : undefined;
         if (r) { r.held = false; r.droppedUntil = time + T.droppedSec; } // 일어난 뒤 task가 null이라 새로 고른다
         heldId = undefined;

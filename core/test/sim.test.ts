@@ -151,7 +151,7 @@ test("건축: 화덕이 없으면 1초 안에 움막 아래 가지에 부지가 
   run(sim, 1.1);
   const site = [...sim.snapshot().buildings.values()].find((b) => b.fn === "Hearth")!;
   assert.ok(site && !site.complete);
-  assert.deepEqual([Math.round(site.x), Math.round(site.y)], [960, 540 + 96]); // center 가지 = 아래(90°), 간격 96
+  assert.deepEqual([Math.round(site.x), Math.round(site.y)], [960, 540 + tbox.tuning.buildingSpacingPx]); // center 가지 = 아래(90°), 가지 간격만큼
   let doneAt = -1;
   for (let i = 0; i < 10 * 60 * 30 && doneAt < 0; i++) { sim.step(); if (site.complete) doneAt = sim.snapshot().time; }
   assert.ok(doneAt > 0, "10분 안에 완공되지 않음");
@@ -548,4 +548,42 @@ test("TBox: 우리 반폭(penHalfPx)은 가축 배회 반경(penRoamPx)보다 �
   const raw = JSON.parse(readFileSync(new URL("../tbox/semantic.json", import.meta.url), "utf8"));
   raw.livestock.penHalfPx = raw.livestock.penRoamPx;
   assert.throws(() => loadTBox(raw), /penHalfPx/);
+});
+
+test("배치 (12-07): 우리는 도축 건물(식량고)을 가운데 두고 둘레 8칸에 짓는다", () => {
+  const w = world([]);
+  const step = 2 * tbox.livestock.penHalfPx + tbox.tuning.buildingMarginPx;
+  w.buildings.set(60, { id: 60, fn: "Butchery", x: 1300, y: 540, complete: true, progress: 60 });
+  w.buildings.set(50, { id: 50, fn: "Enclosure", x: 1300 - step, y: 540, complete: true, progress: 90 });
+  const got: string[] = [];
+  for (let k = 0; k < 7; k++) {
+    const p = placeSite(w, tbox, "Enclosure")!;
+    assert.ok(p, `${k}번째 우리 자리가 없음`);
+    w.buildings.set(51 + k, { id: 51 + k, fn: "Enclosure", x: p.x, y: p.y, complete: true, progress: 90 });
+    got.push(`${Math.round((p.x - 1300) / step)},${Math.round((p.y - 540) / step)}`);
+  }
+  // 첫 우리(-1,0)와 합쳐 둘레 8칸이 모두 찬다
+  assert.deepEqual(["-1,0", ...got].sort(), ["-1,-1", "-1,0", "-1,1", "0,-1", "0,1", "1,-1", "1,0", "1,1"]);
+});
+
+test("가축 들기 (12-07): 같은 종을 받는 우리 안에 놓으면 그 우리 가축, 밖에 놓으면 방목", () => {
+  const sim = createSim({ seed: 1, tbox, screen });
+  const s = sim.snapshot() as unknown as World;
+  s.buildings.set(50, { id: 50, fn: "Enclosure", x: 1200, y: 500, complete: true, progress: 90 });
+  const a = animal(s, 900, "Pig", "F");
+  a.x = 600; a.y = 600;
+  const r = resident({ id: 9 });
+  r.task = { action: "Herd", x: 0, y: 0, building: 50, animal: a.id, stage: 0, effects: {}, phase: "walk", performLeft: 0 };
+  s.residents.set(9, r);
+  sim.command({ type: "pickAnimal", id: a.id });
+  assert.equal(a.held, true);
+  assert.equal(r.task, null); // 몰러 가던 주민은 다시 고른다
+  sim.command({ type: "moveTo", x: 1210, y: 510 });
+  sim.command({ type: "drop" });
+  assert.deepEqual([a.held, a.pen], [false, 50]);
+  sim.command({ type: "pickAnimal", id: a.id });
+  assert.equal(a.pen, undefined);
+  sim.command({ type: "moveTo", x: 300, y: 300 });
+  sim.command({ type: "drop" });
+  assert.equal(a.pen, undefined); // 우리 밖 = 방목
 });

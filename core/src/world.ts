@@ -29,6 +29,7 @@ export interface Animal {
   ty: number;
   until: number; // 현재 상태가 끝나는 시각
   ledBy?: number; // 몰기·도축으로 주민이 데려가는 중
+  held?: boolean; // 12-07: 마우스로 들려 있다 (FSM 멈춤, 몰기·도축 대상 아님)
 }
 
 export interface Task {
@@ -206,6 +207,24 @@ export function placeSite(w: World, tbox: TBox, fn: string): { x: number; y: num
         const x = p.x + d * Math.cos(a), y = p.y + d * Math.sin(a);
         if (okPacked(x, y)) return { x, y, parent: p.id };
       }
+    }
+    return null;
+  }
+  // 12-07: 우리는 도축 건물(식량고)을 가운데 두고 둘레로 빙 둘러 짓는다 (8칸 → 그 바깥 16칸 ...). 칸 간격 = 울타리 폭 + buildingMarginPx.
+  // 도축 건물이 아직 없으면 첫 우리를 가운데로 둔다. 가까운 고리부터, 같은 고리에서는 가까운 칸부터. 막힌 칸(화면·영역·다른 건물)은 건너뛴다
+  const pens = all.filter((b) => b.fn === "Enclosure");
+  if (fn === "Enclosure" && pens.length) {
+    const step = 2 * tbox.livestock.penHalfPx + tbox.tuning.buildingMarginPx;
+    const o = all.find((b) => b.fn === "Butchery") ?? pens[0]!;
+    const cells: [number, number][] = [];
+    for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) if (i || j) cells.push([i, j]);
+    const ring = ([i, j]: [number, number]) => Math.max(Math.abs(i), Math.abs(j));
+    cells.sort((a, b) => ring(a) - ring(b) || Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+    for (const [i, j] of cells) {
+      const x = o.x + i * step, y = o.y + j * step;
+      if (!ok(x, y)) continue;
+      const parent = [o, ...pens].reduce((m, p) => (dist(x, y, p.x, p.y) < dist(x, y, m.x, m.y) ? p : m));
+      return { x, y, parent: parent.id };
     }
     return null;
   }

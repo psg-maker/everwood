@@ -44,6 +44,7 @@ export function newAnimal(w: World, tbox: TBox, rng: Rng, time: number, x: numbe
 export function stepAnimals(w: World, tbox: TBox, rng: Rng, time: number, dt: number): void {
   const L = tbox.livestock;
   for (const a of w.animals.values()) {
+    if (a.held) continue; // 마우스로 들린 가축은 커서를 따른다
     if (a.ledBy !== undefined) {
       const r = w.residents.get(a.ledBy);
       if (r && r.task?.animal === a.id) { a.x = r.x - 8; a.y = r.y + 2; continue; }

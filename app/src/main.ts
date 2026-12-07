@@ -117,6 +117,16 @@ function pick(x: number, y: number): Readonly<Resident> | undefined {
   }
 }
 
+// 커서 아래 가축 (12-07, 들기). 그려진 프레임 사각형으로 판정, 발 중앙 기준
+function pickAnimal(x: number, y: number): Readonly<Animal> | undefined {
+  for (const a of sim.snapshot().animals.values()) {
+    const img = animalImgs.get(a.species.toLowerCase());
+    if (!img?.complete) continue;
+    const fw = img.width / 6, fh = img.height, pad = 2; // 닭(10×10)도 잡기 쉽게 2px 여유
+    if (x >= a.x - fw / 2 - pad && x < a.x + fw / 2 + pad && y >= a.y - fh - pad && y < a.y + pad) return a;
+  }
+}
+
 // 길 (Core world.roads와 같은 규칙): 완공 건물 ↔ 완공된 부모. shortcut: 흙색 선. 길 그림은 그래픽 3단계에서
 function drawRoads() {
   const bs = sim.snapshot().buildings;
@@ -129,7 +139,7 @@ function drawRoads() {
   ctx.stroke();
 }
 
-// 건물 그림: Codex v4 3/4 오블리크 (docs/sprites/codex_v4 → assets/buildings 복사본). 기준 = 건물 좌표에 그림 중심
+// 건물 그림: Codex v5 (3/4 오블리크 + B안 질감, 약 1.3배. docs/sprites/codex_v5 → assets/buildings 복사본. 우리 앞뒤는 v4). 기준 = 건물 좌표에 그림 중심
 // shortcut: generate_v4.ps1을 다시 돌리면 assets/buildings·assets/livestock으로 직접 복사해야 한다
 const buildingImgs = new Map<string, HTMLImageElement>();
 for (const [path, url] of Object.entries(import.meta.glob<string>("./assets/buildings/*.png", { eager: true, import: "default" }))) {
@@ -187,7 +197,7 @@ function drawAnimal(a: Readonly<Animal>, t: number) {
   if (Math.abs(dx) > 0.01) animalFacing.set(a.id, dx > 0 ? 1 : -1);
   const moving = a.ledBy !== undefined || a.state === "wander";
   const phase = hash(a.id, 1) * 2;
-  const frame = moving ? 1 + (Math.floor(t * 6 + phase) % 2) : a.state === "graze" ? 3 + (Math.floor(t * 2 + phase) % 2) : a.state === "rest" ? 5 : 0;
+  const frame = a.held ? 1 + (Math.floor(t * 8) % 2) : moving ? 1 + (Math.floor(t * 6 + phase) % 2) : a.state === "graze" ? 3 + (Math.floor(t * 2 + phase) % 2) : a.state === "rest" ? 5 : 0;
   const x = Math.round(a.x), y = Math.round(a.y);
   ctx.save();
   ctx.translate(x, y);
@@ -218,6 +228,38 @@ function takeEvents(t: number) {
 function drawIcon(name: string, x: number, y: number) {
   const img = icons.get(name)!;
   ctx.drawImage(img, Math.round(x - img.width / 2), Math.round(y - img.height));
+}
+// 말풍선 (12-07): 각 개체가 뭘 하는지 한눈에. 틀은 코드가, 안의 9×9 아이콘은 Codex(icon_act_*.png)가 그린다
+// Rest는 뺀다 (12-07: 쉬러 집에 걸어가는 동안 Zz가 떠서 자면서 걷는 것처럼 보였다. 쉬는 중에는 집 안이라 안 보인다)
+// Wander·Idle은 비워 둔다 (300명이 모두 풍선을 달면 화면이 덮인다). 건물 안(Rest·Eat 수행)은 주민이 안 보여 풍선도 없다
+const ACT_ICON: Record<string, string> = {
+  Build: "build", Eat: "eat", SeekShelter: "shelter", GoHomeTogether: "home", Socialize: "talk", Explore: "explore",
+  Herd: "herd", Feed: "feed", Childcare: "childcare", StayNear: "near",
+};
+let bubblesOn = true;
+function bubbleIcon(r: Readonly<Resident>): string | undefined {
+  const tk = r.task;
+  if (!tk) return undefined;
+  if (tk.action === "Slaughter") return tk.stage === 2 ? "carry" : "herd"; // 운반 / 데려가기. 도축 장면은 표시하지 않는다 (C12)
+  return ACT_ICON[tk.action];
+}
+// 화남: 욕설을 가린 듯한 "#!@" (12-07). 9×9 픽셀 그림을 코드로 만든다
+const grawlix = (() => {
+  const rows = [".........", ".........", "X.X.X.XXX", "XXX.X.X.X", "X.X.X.XXX", "XXX...X..", "X.X.X.XXX", ".........", "........."];
+  const c = document.createElement("canvas"); c.width = 9; c.height = 9;
+  const g = c.getContext("2d")!; g.fillStyle = "#c0302a";
+  rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === "X") g.fillRect(x, y, 1, 1); }));
+  return c;
+})();
+function drawBubble(icon: string, x: number, y: number) {
+  const img: HTMLImageElement | HTMLCanvasElement | undefined = icon === "angry" ? grawlix : icons.get(`act_${icon}`);
+  if (!img || ("complete" in img && !img.complete) || !img.width) return; // 아이콘이 아직 없으면 그리지 않는다
+  const w = img.width + 4, h = img.height + 4, bx = Math.round(x - w / 2), by = Math.round(y - h - 3);
+  ctx.fillStyle = "#2a1c10"; ctx.fillRect(bx - 1, by - 1, w + 2, h + 2); // 1px 테두리
+  ctx.fillStyle = "#fbf6ea"; ctx.fillRect(bx, by, w, h);
+  ctx.fillRect(Math.round(x) - 1, by + h, 3, 1); ctx.fillRect(Math.round(x), by + h + 1, 1, 1); // 꼬리
+  ctx.fillStyle = "#2a1c10"; ctx.fillRect(Math.round(x) - 2, by + h, 1, 1); ctx.fillRect(Math.round(x) + 2, by + h, 1, 1); ctx.fillRect(Math.round(x) - 1, by + h + 1, 1, 1); ctx.fillRect(Math.round(x) + 1, by + h + 1, 1, 1); ctx.fillRect(Math.round(x), by + h + 2, 1, 1);
+  ctx.drawImage(img, bx + 2, by + 2);
 }
 function drawFx(t: number) {
   for (let i = fx.length - 1; i >= 0; i--) {
@@ -263,6 +305,11 @@ function loop(now: number) {
   drawGraves(t);
   for (const a of sim.snapshot().animals.values()) drawAnimal(a, t); // shortcut: 주민과 y 정렬을 합치지 않았다. 가축이 늘 주민 뒤에 그려진다
   drawPenFronts();
+  if (bubblesOn) for (const a of sim.snapshot().animals.values()) { // 가축: 풀 뜯기·쉬기만 (걷기는 비움)
+    const ic = a.held || a.ledBy !== undefined ? undefined : a.state === "graze" ? "graze" : a.state === "rest" ? "rest" : undefined;
+    const img = animalImgs.get(a.species.toLowerCase());
+    if (ic && img?.complete) drawBubble(ic, a.x, a.y - img.height - 1);
+  }
   const animals = sim.snapshot().animals; // 도축된 가축의 방향 기록 정리 (오래 켜 두면 쌓인다)
   if (animalLastX.size > animals.size * 2 + 50) for (const id of animalLastX.keys()) if (!animals.has(id)) { animalLastX.delete(id); animalFacing.delete(id); }
   for (const { r, x, y } of drawOrder()) {
@@ -270,7 +317,8 @@ function loop(now: number) {
     const { img, frame, lift } = frameOf(r, t);
     ctx.drawImage(img, frame * 16, 0, 16, 24, Math.round(x - W / 2), Math.round(y - H) - lift * SCALE, W, H);
     if (t < r.greetUntil) drawIcon("heart_small", x, y - H - 1); // 연인 인사 (양쪽에 작은 하트 2초)
-    else if (r.emotion?.kind === "Angry") drawIcon("anger", x + 6, y - H + 2); // R8 화남 (머리 오른쪽 위)
+    else if (r.emotion?.kind === "Angry") drawBubble("angry", x, y - H - 1); // R8 화남: 욕설 가린 말풍선 (12-07, 이전 anger 아이콘 대신)
+    else if (bubblesOn && !r.held) { const ic = bubbleIcon(r); if (ic) drawBubble(ic, x, y - H - 1); }
   }
   drawFx(t);
 
@@ -316,7 +364,7 @@ async function startClickThrough() {
   setInterval(async () => {
     const c = await cursorPosition();
     const x = (c.x - origin.x) / scale, y = (c.y - origin.y) / scale;
-    const hit = held || pick(x, y) !== undefined || overHud(x, y);
+    const hit = held || pick(x, y) !== undefined || pickAnimal(x, y) !== undefined || overHud(x, y);
     if (hit === passThrough) {
       passThrough = !hit;
       await win.setIgnoreCursorEvents(passThrough);
@@ -335,6 +383,8 @@ if (inTauri) listen<string>("tray", ({ payload }) => {
 const hud = document.querySelector<HTMLElement>("#hud")!;
 const hudText = document.querySelector<HTMLElement>("#hud-text")!;
 const summonAnimalBtn = document.querySelector<HTMLButtonElement>("#summon-animal")!;
+const bubblesBtn = document.querySelector<HTMLButtonElement>("#toggle-bubbles")!;
+bubblesBtn.addEventListener("click", () => { bubblesOn = !bubblesOn; bubblesBtn.textContent = `말풍선 ${bubblesOn ? "끄기" : "켜기"}`; });
 function overHud(x: number, y: number): boolean {
   if (hud.hidden) return false;
   const b = hud.getBoundingClientRect();
@@ -343,12 +393,40 @@ function overHud(x: number, y: number): boolean {
 document.querySelector("#summon-resident")!.addEventListener("click", () => sim.command({ type: "summonResident" }));
 summonAnimalBtn.addEventListener("click", () => sim.command({ type: "summonAnimal" }));
 document.querySelector("#hud-close")!.addEventListener("click", () => { hud.hidden = true; });
+// 상태창 끌기: 제목줄을 잡고 옮긴다. 화면 밖으로는 못 나간다
+const hudTitle = document.querySelector<HTMLElement>(".hud-title")!;
+let hudGrab: { dx: number; dy: number } | null = null;
+hudTitle.addEventListener("pointerdown", (e) => {
+  if ((e.target as HTMLElement).closest("button")) return; // × 버튼은 누르기만
+  const b = hud.getBoundingClientRect();
+  hudGrab = { dx: e.clientX - b.left, dy: e.clientY - b.top };
+  hud.style.right = "auto"; hud.style.transform = "none";
+  hud.style.left = `${b.left}px`; hud.style.top = `${b.top}px`;
+  hudTitle.setPointerCapture(e.pointerId);
+});
+hudTitle.addEventListener("pointermove", (e) => {
+  if (!hudGrab) return;
+  const b = hud.getBoundingClientRect();
+  hud.style.left = `${Math.min(Math.max(0, e.clientX - hudGrab.dx), innerWidth - b.width)}px`;
+  hud.style.top = `${Math.min(Math.max(0, e.clientY - hudGrab.dy), innerHeight - b.height)}px`;
+});
+const hudRelease = () => { hudGrab = null; };
+hudTitle.addEventListener("pointerup", hudRelease);
+hudTitle.addEventListener("pointercancel", hudRelease);
 
 // 드래그 → command pick / moveTo / drop (HLD 3절). 잡은 지점과 발 위치의 차이를 유지해 잡는 순간 튀지 않게 한다
 let grabDX = 0, grabDY = 0;
 stage.addEventListener("pointerdown", (e) => {
   const r = pick(e.clientX, e.clientY);
-  if (!r) return;
+  if (!r) {
+    const a = pickAnimal(e.clientX, e.clientY); // 주민이 없으면 가축을 든다. 우리 안에 놓으면 그 우리 가축이 된다 (같은 종·자리 있을 때)
+    if (!a) return;
+    held = true;
+    grabDX = e.clientX - a.x; grabDY = e.clientY - a.y;
+    sim.command({ type: "pickAnimal", id: a.id });
+    stage.setPointerCapture(e.pointerId);
+    return;
+  }
   held = true;
   const p = posOf(r);
   grabDX = e.clientX - p.x;
