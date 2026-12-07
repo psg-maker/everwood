@@ -129,8 +129,8 @@ function drawRoads() {
   ctx.stroke();
 }
 
-// 건물 그림: Codex B안 (docs/sprites/codex_v3/B → assets/buildings 복사본). 기준 = 건물 좌표에 그림 중심
-// shortcut: generate.ps1을 다시 돌리면 assets/buildings로 직접 복사해야 한다
+// 건물 그림: Codex v4 3/4 오블리크 (docs/sprites/codex_v4 → assets/buildings 복사본). 기준 = 건물 좌표에 그림 중심
+// shortcut: generate_v4.ps1을 다시 돌리면 assets/buildings·assets/livestock으로 직접 복사해야 한다
 const buildingImgs = new Map<string, HTMLImageElement>();
 for (const [path, url] of Object.entries(import.meta.glob<string>("./assets/buildings/*.png", { eager: true, import: "default" }))) {
   const img = new Image();
@@ -153,9 +153,7 @@ function drawBuilding(b: Readonly<Building>, t: number) {
     return;
   }
   if (b.fn === "Enclosure") {
-    // 울타리: 사각형 테두리. shortcut: B안 pen.png는 마름모(66×76)라 지금의 사각 우리 영역(±penRoamPx)과 맞지 않는다. 우리 그림을 사각으로 다시 받거나 영역을 마름모로 바꿀 때까지 선으로 그린다
-    ctx.strokeStyle = "#8a5a3a"; ctx.lineWidth = 2;
-    const h = tbox.livestock.penHalfPx; ctx.strokeRect(x - h, y - h, h * 2, h * 2);
+    drawCentered("pen_back", x, y); // P1 울타리 뒤쪽 (88×88 = penHalfPx×2). 앞쪽은 가축 다음에 drawPenFronts가 그린다
     return;
   }
   if (b.fn === "Hearth") {
@@ -165,22 +163,37 @@ function drawBuilding(b: Readonly<Building>, t: number) {
   }
   if (b.fn === "Dwelling") { drawCentered("house", x, y); return; }
   if (b.fn === "MainBuilding") { drawCentered("hut", x, y); return; }
-  ctx.fillStyle = "#7a5a3a"; ctx.fillRect(x - 12, y - 10, 24, 18); // 아직 그림 없는 건물 (도축 건물)
+  if (b.fn === "Butchery") { drawCentered("butchery", x, y); return; }
 }
-// shortcut: 가축 그림(REQUEST_v11) 전 임시 도형. 옆모습 크기 [제안] 소 24×16 · 돼지 16×12 · 닭 10×10, 기준 = 발 중앙
-const ANIMAL_LOOK: Record<string, { w: number; h: number; body: string; spot: string }> = {
-  Cow: { w: 24, h: 16, body: "#f2f0ea", spot: "#3a2a22" },
-  Pig: { w: 16, h: 12, body: "#f0a8b0", spot: "#c07080" },
-  Chicken: { w: 10, h: 10, body: "#fafafa", spot: "#d04848" },
-};
+// 우리 앞쪽 울타리: 가축을 뒤·앞 울타리 사이에 끼운다
+function drawPenFronts() {
+  for (const b of sim.snapshot().buildings.values()) if (b.fn === "Enclosure" && b.complete) drawCentered("pen_front", b.x, b.y);
+}
+// 가축: livestock_{cow,pig,chicken}.png 가로 6칸 = idle · walk 2 · graze 2 · rest (codex_v4). 오른쪽을 본다. 기준 = 발 중앙
+const animalImgs = new Map<string, HTMLImageElement>();
+for (const [path, url] of Object.entries(import.meta.glob<string>("./assets/livestock/*.png", { eager: true, import: "default" }))) {
+  const img = new Image();
+  img.src = url;
+  animalImgs.set(path.slice(path.lastIndexOf("_") + 1, -4), img); // "cow"
+}
+const animalFacing = new Map<number, number>(); // 가축 id → 1 오른쪽 / -1 왼쪽, 마지막으로 움직인 방향
+const animalLastX = new Map<number, number>();
 function drawAnimal(a: Readonly<Animal>, t: number) {
-  const k = ANIMAL_LOOK[a.species] ?? ANIMAL_LOOK.Cow!;
-  const bob = a.state === "wander" && Math.floor(t * 6 + a.id) % 2 ? 1 : 0;
-  const x = Math.round(a.x - k.w / 2), y = Math.round(a.y - k.h) - bob;
-  const lowered = a.state === "rest" ? 3 : 0;
-  ctx.fillStyle = k.body; ctx.fillRect(x, y + 2 + lowered, k.w, k.h - 4 - lowered);
-  ctx.fillStyle = k.spot; ctx.fillRect(x + k.w - 5, y + (a.state === "graze" ? 5 : 0) + lowered, 5, 5); // 머리. 풀 뜯을 때 내린다
-  if (a.state !== "rest") { ctx.fillStyle = "#3a2a22"; ctx.fillRect(x + 2, y + k.h - 2, 2, 2); ctx.fillRect(x + k.w - 5, y + k.h - 2, 2, 2); }
+  const img = animalImgs.get(a.species.toLowerCase());
+  if (!img?.complete) return;
+  const fw = img.width / 6, fh = img.height;
+  const dx = a.x - (animalLastX.get(a.id) ?? a.x);
+  animalLastX.set(a.id, a.x);
+  if (Math.abs(dx) > 0.01) animalFacing.set(a.id, dx > 0 ? 1 : -1);
+  const moving = a.ledBy !== undefined || a.state === "wander";
+  const phase = hash(a.id, 1) * 2;
+  const frame = moving ? 1 + (Math.floor(t * 6 + phase) % 2) : a.state === "graze" ? 3 + (Math.floor(t * 2 + phase) % 2) : a.state === "rest" ? 5 : 0;
+  const x = Math.round(a.x), y = Math.round(a.y);
+  ctx.save();
+  ctx.translate(x, y);
+  if ((animalFacing.get(a.id) ?? 1) < 0) ctx.scale(-1, 1); // 왼쪽 이동은 좌우 반전
+  ctx.drawImage(img, frame * fw, 0, fw, fh, -Math.round(fw / 2), -fh, fw, fh);
+  ctx.restore();
 }
 // 아기: resident_baby_{sprite}.png, 10×12 프레임 6칸 = idle 2 + walk 4 (docs/sprites/codex_v3/baby.ps1). 기준 = 발 중앙
 function drawBaby(r: Readonly<Resident>, x: number, y: number, t: number) {
@@ -249,6 +262,9 @@ function loop(now: number) {
   for (const b of [...sim.snapshot().buildings.values()].sort((a, b) => a.y - b.y)) drawBuilding(b, t); // 위쪽 건물부터 (집 그림 44px가 간격 40px보다 넓어 겹친다)
   drawGraves(t);
   for (const a of sim.snapshot().animals.values()) drawAnimal(a, t); // shortcut: 주민과 y 정렬을 합치지 않았다. 가축이 늘 주민 뒤에 그려진다
+  drawPenFronts();
+  const animals = sim.snapshot().animals; // 도축된 가축의 방향 기록 정리 (오래 켜 두면 쌓인다)
+  if (animalLastX.size > animals.size * 2 + 50) for (const id of animalLastX.keys()) if (!animals.has(id)) { animalLastX.delete(id); animalFacing.delete(id); }
   for (const { r, x, y } of drawOrder()) {
     if (r.stage === "Baby") { drawBaby(r, x, y, t); continue; }
     const { img, frame, lift } = frameOf(r, t);
