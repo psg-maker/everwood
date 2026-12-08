@@ -1,0 +1,22 @@
+name: 🐞 버그 신고
+description: 앱이 이상하게 동작하거나 멈췄어요
+labels: [bug, feedback]
+body:
+  - type: textarea
+    attributes:
+      label: 무슨 일이 있었나요?
+      placeholder: 예) 상태창이 두 개 떴어요
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 어떻게 하면 다시 생기나요?
+      placeholder: 예) 트레이 아이콘을 두 번 빠르게 눌렀어요
+  - type: dropdown
+    attributes:
+      label: 운영체제
+      options: [Windows 10, Windows 11, macOS (Apple Silicon), macOS (Intel), 기타]
+  - type: input
+    attributes:
+      label: 버전
+      placeholder: 예) 0.1.0

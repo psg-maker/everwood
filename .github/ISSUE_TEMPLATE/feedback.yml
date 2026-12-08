@@ -1,0 +1,10 @@
+name: 💬 사용 소감
+description: 써 보고 느낀 점을 자유롭게 남겨 주세요
+labels: [feedback]
+body:
+  - type: textarea
+    attributes:
+      label: 느낀 점
+      placeholder: 좋았던 점, 헷갈렸던 점, 아쉬운 점 무엇이든 좋아요
+    validations:
+      required: true

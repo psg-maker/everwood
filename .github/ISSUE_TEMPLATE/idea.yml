@@ -1,0 +1,13 @@
+name: 💡 기능 제안
+description: 이런 기능이 있으면 좋겠어요
+labels: [feature, feedback]
+body:
+  - type: textarea
+    attributes:
+      label: 어떤 기능인가요?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 왜 필요한가요?
+      placeholder: 지금 어떤 점이 불편한지 적어 주세요
