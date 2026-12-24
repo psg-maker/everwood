@@ -7,7 +7,7 @@ import { createSim, loadTBox, DT, type Animal, type Building, type Resident } fr
 import semantic from "@everwood/core/tbox/semantic.json";
 import presentation from "@everwood/core/tbox/presentation.json";
 import { WalkClock, walkFrame } from "./anim";
-import { SAVE_KEY, loadSave, writeSave } from "./save";
+import { openSaves } from "./save";
 
 const SCALE = 1; // 스프라이트 원본 크기(16×24)로 그린다. 픽셀아트라 정수 배율만 쓴다 (1.5배면 칸 크기가 들쭉날쭉해진다)
 const W = 16 * SCALE, H = 24 * SCALE;
@@ -24,11 +24,18 @@ window.addEventListener("resize", resizeStage);
 // shortcut: Core 화면 크기는 시작 때 한 번만 정한다. 창 크기 변경·DPI 변경 반영은 다중 모니터 검증(2차 MVP) 때
 
 const tbox = loadTBox(semantic);
-const sim = createSim({ seed: Date.now() >>> 0, tbox, screen: { w: stage.width, h: stage.height } });
+const newSim = () => createSim({ seed: Date.now() >>> 0, tbox, screen: { w: stage.width, h: stage.height } });
+const sim = newSim();
 // 12-07 마을 이어 가기: 트레이로 숨기면 창이 파괴된다(메모리 2~3MB). 숨길 때 저장해 두고(0.2.0부터 묻지 않는다), 다시 열면 그 마을을 불러온다.
 // 숨긴 동안은 마을 시간이 멈춘다 (결정 12-07). 묻지 않고 꺼지면(작업 관리자 종료 등) 마지막 저장본에서 이어진다
-const saveState = loadSave(localStorage, (d) => sim.load(d));
-const saveVillage = () => writeSave(localStorage, sim.save());
+const saves = openSaves(localStorage, (d) => {
+  // 읽히기만 하고 돌리면 멈추는 저장본도 있을 수 있다. 복사본으로 1초를 먼저 돌려 보고, 괜찮을 때만 쓴다
+  const probe = newSim();
+  probe.load(structuredClone(d));
+  for (let i = 0; i < 30; i++) probe.step();
+  sim.load(d);
+});
+const saveVillage = () => saves.write(sim.save());
 
 // 스프라이트: 동작마다 가로 띠 PNG resident_{male|female}_{presentation.sprite}_{tag}.png, 프레임 16×24 (ANIMATION_SPEC.md)
 const urls = import.meta.glob<string>("./assets/residents/*.png", { eager: true, import: "default" });
@@ -532,17 +539,17 @@ async function saveForUpdate() {
   if (!askBox.hidden) return;
   if (await savedOr("그래도 업데이트")) await emit("install-now");
 }
-if (saveState === "broken") void ask("저장된 마을을 읽지 못해 새 마을로 시작했어요.\n이전 저장본은 지우지 않고 따로 보관해 두었어요.", ["확인"]);
+if (saves.state === "broken" || saves.state === "locked") void ask(`저장된 마을을 읽지 못해 새 마을로 시작했어요.\n이전 저장본은 지우지 않고 보관해 두었어요.${saves.state === "locked" ? "\n원본을 지키기 위해 이번 마을은 저장되지 않아요." : ""}`, ["확인"]);
 document.querySelector("#new-village")!.addEventListener("click", async () => {
   const a = await ask("지금 마을을 지우고 새 마을을 시작할까요? 되돌릴 수 없어요.", ["새 마을 시작", "취소"]);
   if (a !== "새 마을 시작") return;
-  localStorage.removeItem(SAVE_KEY);
+  saves.drop();
   location.reload();
 });
 async function quitApp() {
   if (!askBox.hidden) return;
   const a = await ask("종료하기 전에 지금 마을을 저장할까요?\n저장하지 않으면 이 마을은 사라지고, 다음에 새 마을로 시작해요.", ["저장하고 종료", "저장 안 함", "취소"]);
   if (a === "취소") return;
-  if (a === "저장하고 종료") saveVillage(); else localStorage.removeItem(SAVE_KEY);
+  if (a === "저장하고 종료") { if (!(await savedOr("그래도 종료"))) return; } else saves.drop();
   await emit("quit-now");
 }
