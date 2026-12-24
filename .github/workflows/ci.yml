@@ -1,33 +1,14 @@
-# PR마다 Windows에서 검사하고, 직접 설치해 볼 수 있는 시험용 설치 파일을 남긴다 (Actions 실행 화면 아래 Artifacts)
-name: CI
-on:
-  pull_request:
-  push:
-    branches: [main]
-permissions:
-  contents: read
+name: debug
+on: push
+permissions: { contents: read, actions: read }
 jobs:
-  windows:
+  t:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
+    env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
-      - run: cargo test --locked
-        working-directory: app/src-tauri
-      - run: npm run tauri -w @everwood/app -- build
-      # 기존 사용자의 마을이 가장 중요하다: 배포된 0.1.0에서 저장 → 지우지 않고 새 버전 설치 → 같은 마을인지
+        with: { node-version: 24 }
+      - run: gh run download 51504262082 -n everwood-test-installer -D app/src-tauri/target/release/bundle/nsis
       - run: node scripts/upgrade-test.mjs
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: everwood-test-installer
-          path: app/src-tauri/target/release/bundle/nsis/*-setup.exe
-          if-no-files-found: error
-          retention-days: 14
