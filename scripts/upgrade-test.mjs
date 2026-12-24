@@ -58,11 +58,18 @@ async function evaluate(expression) {
   } finally { ws.close(); }
 }
 const readSave = async () => JSON.parse(await evaluate(`localStorage.getItem("everwood.save")`));
-const ready = () => until("화면 준비", () => evaluate(`!!document.querySelector("#hud-text")?.textContent`));
-const hide = () => evaluate(`window.__TAURI__.event.emitTo("main", "tray", "back").then(() => true)`);
-const closed = () => until("마을 창 닫힘", async () => { try { return !(await page()); } catch { return true; } });
-
-async function open() { await until("트레이", () => clickTray()); await ready(); }
+// 숨기기 전 창에는 __old를 남겨 새로 열린 창과 구별한다
+const fresh = () => evaluate(`!window.__old && !!document.querySelector("#hud-text")?.textContent`);
+const hide = () => evaluate(`window.__old = true; window.__TAURI__.event.emitTo("main", "tray", "back").then(() => true)`);
+/** 새 마을 창을 기다린다. CI는 입력이 없어 유휴 감지로 저절로 뜨기도 한다. 6초 안에 안 뜨면 트레이를 누른다 (이미 떠 있을 때 누르면 숨겨진다) */
+async function open() {
+  for (let i = 0; i < 12; i++) {
+    if (await fresh().catch(() => false)) return;
+    await sleep(500);
+  }
+  await until("트레이", () => clickTray());
+  await until("화면 준비", fresh);
+}
 
 // 1. 배포된 0.1.0을 설치하고 마을을 저장한다
 const dir = mkdtempSync(join(tmpdir(), "everwood-"));
@@ -74,7 +81,6 @@ await open();
 await sleep(15_000);
 await hide();
 await until("0.1.0 저장 질문", () => evaluate(`!document.querySelector("#ask").hidden && ([...document.querySelectorAll("#ask-buttons button")].find((b) => b.textContent === "저장하고 숨기기")?.click(), true)`));
-await closed();
 await open(); // 저장본을 불러온다
 const before = await readSave();
 assert.ok(before.residents.length > 0 && before.buildings.length > 0, "0.1.0 마을이 비어 있다");
@@ -95,9 +101,8 @@ assert.equal(await evaluate(`Object.keys(localStorage).some((k) => k.startsWith(
 
 // 3. 숨기면 묻지 않고 저장되고, 같은 마을이 이어진다
 await hide();
-await closed();
 launch(); // 한 번 더 켜면 새 창이 아니라 원래 앱이 마을을 띄운다 (중복 실행 방지)
-await ready();
+await open();
 assert.equal(ps("(Get-Process everwood).Count"), "1", "앱이 두 개 켜져 있다");
 const after = await readSave();
 console.log(`새 버전 저장: 시각 ${after.time.toFixed(1)}초, 주민 ${after.residents.length}, 건물 ${after.buildings.length}`);
@@ -111,7 +116,7 @@ for (const b of before.buildings) assert.ok(after.buildings.some((x) => x.id ===
 const bad = JSON.stringify({ ...before, v: 999 });
 await evaluate(`localStorage.setItem("everwood.save", ${JSON.stringify(bad)}); location.reload(); true`);
 await sleep(3000);
-await ready();
+await open();
 const kept = await evaluate(`localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith("everwood.save.backup.")))`);
 assert.equal(kept, bad, "원본이 보관되지 않았다");
 assert.equal(await evaluate(`document.querySelector("#ask").hidden`), false, "사용자에게 알리지 않았다");
