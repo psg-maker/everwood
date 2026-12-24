@@ -7,7 +7,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { makeLatest } from "./make-latest-json.mjs";
-import { EXE, evaluate, hide, install, launch, kill, open, ps, readSave, sameVillage, sleep, until } from "./windows-app.mjs";
+import { EXE, bigVillage, evaluate, hide, install, launch, kill, open, ps, readSave, sameVillage, sleep, until } from "./windows-app.mjs";
 
 const WORK = join(process.env.RUNNER_TEMP, "update-e2e"), KEY = join(WORK, "test.key");
 const OLD = "0.1.9", NEW = JSON.parse(readFileSync("app/src-tauri/tauri.conf.json", "utf8")).version;
@@ -56,12 +56,13 @@ await open();
 assert.equal(version(), OLD);
 const lock = join(process.env.LOCALAPPDATA, "com.everwood.app", "EBWebView", "lockfile");
 assert.ok(existsSync(lock), "창이 떠 있는데 lockfile이 없다. close_screen의 종료 확인이 아무것도 확인하지 못한다");
-await sleep(12_000);
+const grown = await bigVillage();
+await sleep(5000);
 await hide();
 await sleep(500);
 await open();
 const before = await readSave();
-assert.ok(before.residents.length && before.buildings.length);
+sameVillage(grown, before);
 
 // 1. 새 버전을 찾아 보여 준 뒤 배포가 철회되면 설치하지 않는다
 answer = good;
@@ -112,5 +113,5 @@ sameVillage(restored, after);
 assert.ok(after.time > restored.time, "업데이트 직전 마을이 저장되지 않았다");
 assert.equal(await evaluate(`Object.keys(localStorage).some((k) => k.startsWith("everwood.save.backup"))`), false);
 kill();
-console.log(`통과: ${OLD} → ${NEW} 앱 안에서 업데이트, 마을 유지 (시각 ${before.time.toFixed(1)} → ${after.time.toFixed(1)}초, 주민 ${after.residents.length}, 건물 ${after.buildings.length})`);
+console.log(`통과: ${OLD} → ${NEW} 앱 안에서 업데이트, 마을 유지 (시각 ${before.time.toFixed(1)} → ${after.time.toFixed(1)}초, 주민 ${after.residents.length}, 건물 ${after.buildings.length}, 관계 ${after.relations.length})`);
 process.exit(0);

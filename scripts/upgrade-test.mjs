@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evaluate, hide, install, kill, launch, open, ps, readSave, sameVillage, sleep, until } from "./windows-app.mjs";
+import { bigVillage, evaluate, hide, install, kill, launch, open, ps, readSave, sameVillage, sleep, until } from "./windows-app.mjs";
 
 // 1. 배포된 0.1.0을 설치하고 마을을 저장한다
 const dir = mkdtempSync(join(tmpdir(), "everwood-"));
@@ -14,13 +14,14 @@ install(join(dir, "EVERWOOD_0.1.0_x64-setup.exe"));
 console.log("0.1.0 설치함");
 launch();
 await open();
+const grown = await bigVillage();
 await sleep(15_000);
 await hide();
 await until("0.1.0 저장 질문", () => evaluate(`!document.querySelector("#ask").hidden && ([...document.querySelectorAll("#ask-buttons button")].find((b) => b.textContent === "저장하고 숨기기")?.click(), true)`));
 await open(); // 저장본을 불러온다
 const before = await readSave();
-assert.ok(before.residents.length > 0 && before.buildings.length > 0, "0.1.0 마을이 비어 있다");
-console.log(`0.1.0 저장: 시각 ${before.time.toFixed(1)}초, 주민 ${before.residents.length}, 건물 ${before.buildings.length}`);
+sameVillage(grown, before);
+console.log(`0.1.0 저장: 시각 ${before.time.toFixed(1)}초, 주민 ${before.residents.length}, 건물 ${before.buildings.length}, 관계 ${before.relations.length}`);
 
 // 2. 켜 둔 채로, 지우지 않고 새 버전을 설치한다
 const nsis = "app/src-tauri/target/release/bundle/nsis";
@@ -41,7 +42,7 @@ launch(); // 한 번 더 켜면 새 창이 아니라 원래 앱이 마을을 띄
 await open();
 assert.equal(ps("(Get-Process everwood).Count"), "1", "앱이 두 개 켜져 있다");
 const after = await readSave();
-console.log(`새 버전 저장: 시각 ${after.time.toFixed(1)}초, 주민 ${after.residents.length}, 건물 ${after.buildings.length}`);
+console.log(`새 버전 저장: 시각 ${after.time.toFixed(1)}초, 주민 ${after.residents.length}, 건물 ${after.buildings.length}, 관계 ${after.relations.length}`);
 assert.ok(after.time > before.time, "마을 시간이 이어지지 않았다");
 sameVillage(before, after);
 

@@ -1,7 +1,9 @@
 // Windows CI 전용. 설치된 EVERWOOD를 켜고 끄고 화면 안을 들여다보는 도구. 화면은 WebView2 원격 디버깅으로 조작한다
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 
 if (process.platform !== "win32" || !process.env.CI) throw new Error("설치된 EVERWOOD를 바꾸므로 Windows CI에서만 돌린다");
 export const PORT = 9333;
@@ -69,10 +71,19 @@ export async function open() {
 }
 
 const look = (r) => [r.id, r.sex, r.personality].join();
-/** after가 before에서 이어진 같은 마을인지 본다 (짧은 시간 안에서. 주민 수명은 24분 이상이다) */
+/** 0.1.0 코드로 20분 키운 마을(주민 189, 관계 481)을 넣는다. 작은 마을로는 저장이 늦거나 잘리는 문제를 못 본다 */
+export async function bigVillage() {
+  const save = gunzipSync(readFileSync("core/test/fixtures/save-v0.1.0.json.gz")).toString();
+  await evaluate(`localStorage.setItem("everwood.save", ${JSON.stringify(save)}); location.reload(); true`);
+  await sleep(3000);
+  await open();
+  return JSON.parse(save);
+}
+/** after가 before에서 이어진 같은 마을인지 본다. 그사이 수명이 다한 주민만 빠질 수 있다 */
 export function sameVillage(before, after) {
   assert.ok(after.time >= before.time, "마을 시간이 되돌아갔다");
   const now = new Set(after.residents.map(look));
-  for (const r of before.residents) assert.ok(now.has(look(r)), `주민 #${r.id}가 사라졌다`);
+  for (const r of before.residents) assert.ok(now.has(look(r)) || r.deathAt <= after.life, `주민 #${r.id}가 사라졌다`);
+  assert.ok(after.residents.length >= before.residents.length * 0.9 && after.relations.length >= before.relations.length * 0.8, "주민이나 관계가 크게 줄었다");
   for (const b of before.buildings) assert.ok(after.buildings.some((x) => x.id === b.id && x.fn === b.fn && x.x === b.x && x.y === b.y), `건물 #${b.id}이 달라졌다`);
 }
