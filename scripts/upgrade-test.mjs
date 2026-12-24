@@ -9,7 +9,8 @@ import { join } from "node:path";
 if (process.platform !== "win32" || !process.env.CI) throw new Error("설치된 EVERWOOD를 바꾸므로 Windows CI에서만 돌린다");
 const PORT = 9333;
 const EXE = join(process.env.LOCALAPPDATA, "EVERWOOD", "everwood.exe");
-const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` };
+// 환경 변수로는 관리자 권한인 CI에서 적용되지 않아 정책 레지스트리로 켠다
+execFileSync("reg", ["add", String.raw`HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments`, "/v", "everwood.exe", "/t", "REG_SZ", "/d", `--remote-debugging-port=${PORT} --remote-allow-origins=*`, "/f"]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, f, sec = 60) {
   let last;
@@ -33,7 +34,7 @@ $h = [U.W]::FindWindow('tray_icon_app', $null)
 if ($h -eq [IntPtr]::Zero) { throw 'no tray window' }
 [U.W]::PostMessage($h, 6002, [IntPtr]::Zero, [IntPtr]0x0202)`);
 const install = (file) => execFileSync(file, ["/S"], { stdio: "inherit", timeout: 180_000 });
-const launch = () => spawn(EXE, [], { env, detached: true, stdio: "ignore" }).unref();
+const launch = () => spawn(EXE, [], { detached: true, stdio: "ignore" }).unref();
 const kill = () => { try { execFileSync("taskkill", ["/F", "/T", "/IM", "everwood.exe"], { stdio: "ignore" }); } catch { /* 이미 꺼짐 */ } };
 const page = async () => (await (await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(3000) })).json()).find((p) => p.type === "page");
 
