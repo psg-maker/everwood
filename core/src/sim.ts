@@ -487,11 +487,14 @@ export function createSim(opts: SimOptions) {
     },
     load(d: SimSave): void {
       if (d.v !== 1) throw new Error(`저장 형식 ${d.v}는 읽을 수 없다`);
+      // 먼저 다 읽어 보고 바꾼다. 중간에 실패해도 지금 마을이 반쯤 섞이지 않게 (0.2.0)
+      const residents = new Map(d.residents.map((r) => [r.id, r]));
+      const buildings = new Map(d.buildings.map((b) => [b.id, b]));
+      const animals = new Map(d.animals.map((a) => [a.id, a]));
+      const relations = new Map(d.relations);
+      if (![d.time, d.life, d.nextId, d.rng].every(Number.isFinite) || d.timers.length !== 7) throw new Error("저장본이 깨졌다");
       time = w.time = d.time; life = d.life; w.nextId = d.nextId; rng.load(d.rng);
-      w.residents = new Map(d.residents.map((r) => [r.id, r]));
-      w.buildings = new Map(d.buildings.map((b) => [b.id, b]));
-      w.animals = new Map(d.animals.map((a) => [a.id, a]));
-      w.relations = new Map(d.relations);
+      w.residents = residents; w.buildings = buildings; w.animals = animals; w.relations = relations;
       [nextSecond, nextBreakup, nextResident, nextAnimal, nextBreed, nextBirth, nextLife] = d.timers;
       heldId = heldAnimal = undefined; events = []; cache = {};
     },
