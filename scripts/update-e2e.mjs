@@ -7,7 +7,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { makeLatest } from "./make-latest-json.mjs";
-import { EXE, bigVillage, evaluate, hide, install, launch, kill, open, ps, readSave, sameVillage, sleep, until } from "./windows-app.mjs";
+import { EXE, bigVillage, evaluate, hide, install, launch, kill, open, pages, ps, readSave, sameVillage, sleep, until } from "./windows-app.mjs";
 
 const WORK = join(process.env.RUNNER_TEMP, "update-e2e"), KEY = join(WORK, "test.key");
 const OLD = "0.1.9", NEW = JSON.parse(readFileSync("app/src-tauri/tauri.conf.json", "utf8")).version;
@@ -95,6 +95,8 @@ assert.equal(version(), OLD);
 const restored = await readSave();
 sameVillage(before, restored);
 assert.ok(restored.time > before.time, "설치 전에 저장하지 않았다");
+await sleep(3000);
+assert.equal((await pages()).length, 1, "마을 창이 여러 개다"); // 다시 여는 순간과 유휴 감지가 겹쳐 두 개가 된 적이 있다
 console.log("통과: 설치에 실패하면 마을을 저장한 채 창을 다시 연다");
 
 // 4. 정상 업데이트. 버튼을 세 번 겹쳐 눌러도 한 번만 받고 설치한다
@@ -103,7 +105,7 @@ downloads = 0;
 const pid = ps("(Get-Process everwood).Id");
 await evaluate(`window.__old = true`);
 await evaluate(`Promise.all([1, 2, 3].map(() => window.__TAURI__.event.emit("update-click"))).then(() => true)`);
-await until("새 버전 설치", () => version() === NEW, 90);
+await until("새 버전 설치", () => version() === NEW, 90).catch(async (e) => { console.log("상태창 버튼:", await button().catch(() => "창 없음")); throw e; });
 await until("스스로 다시 켜짐", () => { const now = ps("(Get-Process everwood -ErrorAction SilentlyContinue).Id"); return now && now !== pid; }, 60);
 assert.equal(downloads, 1, "여러 번 받았다");
 await open();

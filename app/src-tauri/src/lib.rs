@@ -2,6 +2,7 @@
 mod update;
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
@@ -95,7 +96,12 @@ fn screen_is_free() -> bool {
     true
 }
 
+/// 마을 창을 띄운다. 메인 스레드에서 부르면 멈추므로(wry#583) 항상 다른 스레드에서 부른다
 fn open_overlay(app: &AppHandle) {
+    // 창이 다 만들어질 때까지 다음 요청을 세워 둔다. 예전에는 유휴 감지와 트레이 클릭이 겹치면 둘 다 "창이 없다"고 보고
+    // 마을 창을 두 개 만들었다 (#1). 그중 하나는 앱이 다시 닫을 수도 없었고, 두 마을이 같은 저장본을 번갈아 덮어썼다
+    static OPENING: Mutex<()> = Mutex::new(());
+    let _guard = OPENING.lock().unwrap_or_else(|e| e.into_inner());
     if update::installing() || app.get_webview_window("main").is_some() {
         return;
     }

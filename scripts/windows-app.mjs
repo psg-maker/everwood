@@ -35,7 +35,8 @@ if ($h -eq [IntPtr]::Zero) { throw 'no tray window' }
 export const install = (file) => execFileSync(file, ["/S"], { stdio: "inherit", timeout: 180_000 });
 export const launch = () => spawn(EXE, [], { detached: true, stdio: "ignore" }).unref();
 export const kill = () => { try { execFileSync("taskkill", ["/F", "/T", "/IM", "everwood.exe"], { stdio: "ignore" }); } catch { /* 이미 꺼짐 */ } };
-export const page = async () => (await (await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(3000) })).json()).find((p) => p.type === "page");
+export const pages = async () => (await (await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(3000) })).json()).filter((p) => p.type === "page");
+export const page = async () => (await pages())[0];
 
 /** 마을 창 안에서 코드를 돌리고 결과를 받는다 */
 export async function evaluate(expression) {

@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bigVillage, evaluate, hide, install, kill, launch, open, ps, readSave, sameVillage, sleep, until } from "./windows-app.mjs";
+import { bigVillage, evaluate, hide, install, kill, launch, open, pages, ps, readSave, sameVillage, sleep, until } from "./windows-app.mjs";
 
 // 1. 배포된 0.1.0을 설치하고 마을을 저장한다
 const dir = mkdtempSync(join(tmpdir(), "everwood-"));
@@ -38,8 +38,10 @@ assert.equal(await evaluate(`Object.keys(localStorage).some((k) => k.startsWith(
 
 // 3. 숨기면 묻지 않고 저장되고, 같은 마을이 이어진다
 await hide();
-launch(); // 한 번 더 켜면 새 창이 아니라 원래 앱이 마을을 띄운다 (중복 실행 방지)
+for (let i = 0; i < 5; i++) launch(); // 여러 번 겹쳐 켜도 앱도 마을 창도 하나다 (#1)
 await open();
+await sleep(5000);
+assert.equal((await pages()).length, 1, "마을 창이 여러 개다");
 assert.equal(ps("(Get-Process everwood).Count"), "1", "앱이 두 개 켜져 있다");
 const after = await readSave();
 console.log(`새 버전 저장: 시각 ${after.time.toFixed(1)}초, 주민 ${after.residents.length}, 건물 ${after.buildings.length}, 관계 ${after.relations.length}`);
