@@ -1,0 +1,29 @@
+# 앱 안에서 업데이트하는 과정을 실제 Windows에서 끝까지 확인한다. 두 버전을 만들어 오래 걸리므로 관련 파일이 바뀔 때만 돈다
+name: Update E2E
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - app/src-tauri/**
+      - app/src/main.ts
+      - app/src/save.ts
+      - core/src/save.ts
+      - scripts/**
+      - .github/workflows/update-e2e.yml
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node scripts/update-e2e.mjs build
+      - run: node scripts/update-e2e.mjs test
+        timeout-minutes: 10

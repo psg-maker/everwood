@@ -96,7 +96,7 @@ fn screen_is_free() -> bool {
 }
 
 fn open_overlay(app: &AppHandle) {
-    if update::INSTALLING.load(Ordering::SeqCst) || app.get_webview_window("main").is_some() {
+    if update::installing() || app.get_webview_window("main").is_some() {
         return;
     }
     let result = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -161,7 +161,7 @@ pub fn run() {
                 menu.append(i)?;
             }
             menu.append_items(&[&PredefinedMenuItem::separator(app)?, &update_item, &item("quit", "종료")?])?;
-            app.manage(update::Updates::new(update_item));
+            app.manage(update::UpdateMenu(update_item));
             update::watch(app.handle().clone());
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())

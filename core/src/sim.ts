@@ -3,6 +3,7 @@ import { NEED_DIMS, type TBox } from "./ontology/tbox.ts";
 import { applyEffects, riseNeeds, temperature, utility, utilityPolicy, type DecisionPolicy } from "./agent.ts";
 import { candidates, siteNeeded, type Candidate, type TickCache } from "./rules.ts";
 import { breedPens, canSlaughter, deliveryHearth, penAccepts, spawnAnimal, stepAnimals } from "./livestock.ts";
+import { checkSave } from "./save.ts";
 import { breakUp, breakupCheck, chatted, decayAffinity, greetCheck, moveIn, waitingCouples } from "./social.ts";
 import { clampToScreen, crowdGrid, onRoad, roads, separate, dist, placeSite, territoryPoint, type Animal, type Building, type Relationship, type Resident, type Rng, type SimEvent, type Task, type World } from "./world.ts";
 const REST = NEED_DIMS.indexOf("rest");
@@ -485,17 +486,14 @@ export function createSim(opts: SimOptions) {
         timers: [nextSecond, nextBreakup, nextResident, nextAnimal, nextBreed, nextBirth, nextLife],
       };
     },
-    load(d: SimSave): void {
-      if (d.v !== 1) throw new Error(`저장 형식 ${d.v}는 읽을 수 없다`);
-      // 먼저 다 읽어 보고 바꾼다. 중간에 실패해도 지금 마을이 반쯤 섞이지 않게 (0.2.0)
-      const residents = new Map(d.residents.map((r) => [r.id, r]));
-      const buildings = new Map(d.buildings.map((b) => [b.id, b]));
-      const animals = new Map(d.animals.map((a) => [a.id, a]));
-      const relations = new Map(d.relations);
-      if (![d.time, d.life, d.nextId, d.rng].every(Number.isFinite) || d.timers.length !== 7) throw new Error("저장본이 깨졌다");
+    load(d: unknown): void {
+      checkSave(d, tbox); // 여기서 던지면 지금 마을은 하나도 바뀌지 않는다 (0.2.0)
       time = w.time = d.time; life = d.life; w.nextId = d.nextId; rng.load(d.rng);
-      w.residents = residents; w.buildings = buildings; w.animals = animals; w.relations = relations;
-      [nextSecond, nextBreakup, nextResident, nextAnimal, nextBreed, nextBirth, nextLife] = d.timers;
+      w.residents = new Map(d.residents.map((r) => [r.id, r]));
+      w.buildings = new Map(d.buildings.map((b) => [b.id, b]));
+      w.animals = new Map(d.animals.map((a) => [a.id, a]));
+      w.relations = new Map(d.relations);
+      [nextSecond, nextBreakup, nextResident, nextAnimal, nextBreed, nextBirth, nextLife] = d.timers as [number, number, number, number, number, number, number]; // 7개인 것은 checkSave가 확인했다
       heldId = heldAnimal = undefined; events = []; cache = {};
     },
     snapshot(): Snapshot {
