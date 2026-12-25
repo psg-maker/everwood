@@ -37,7 +37,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNENjlEREVFRUU3OTMyNzIKUldSeU1ubnU3dDFwUGZoVHZLREpOVjFnMG9BTEVoN281QUNWa2gwczBvSFhQa1RDWXlLaDU1cG8K",
       "endpoints": [
         "https://github.com/psg-maker/everwood-releases/releases/latest/download/latest.json"
       ],
