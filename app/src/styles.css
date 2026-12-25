@@ -145,7 +145,7 @@ html, body {
 #hud-text { margin: 0; white-space: pre-wrap; font: inherit; }
 #couple-text { margin: 4px 0 0; max-height: 160px; overflow-y: auto; white-space: pre; font: inherit; }
 #couples summary { cursor: pointer; margin-top: 6px; }
-.hud-buttons { display: flex; gap: 8px; margin-top: 8px; }
+.hud-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 #hud button {
   font: 12px monospace;
   color: #2a1c10;

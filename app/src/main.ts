@@ -1,11 +1,13 @@
 /// <reference types="vite/client" />
 // view (HLD 3절): Core 스냅샷을 읽어 그리기만 한다. 상태 변경은 command로만 보낸다.
 import { getCurrentWindow, cursorPosition } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { createSim, loadTBox, DT, type Animal, type Building, type Resident } from "@everwood/core";
 import semantic from "@everwood/core/tbox/semantic.json";
 import presentation from "@everwood/core/tbox/presentation.json";
 import { WalkClock, walkFrame } from "./anim";
+import { openSaves } from "./save";
 
 const SCALE = 1; // 스프라이트 원본 크기(16×24)로 그린다. 픽셀아트라 정수 배율만 쓴다 (1.5배면 칸 크기가 들쭉날쭉해진다)
 const W = 16 * SCALE, H = 24 * SCALE;
@@ -22,14 +24,18 @@ window.addEventListener("resize", resizeStage);
 // shortcut: Core 화면 크기는 시작 때 한 번만 정한다. 창 크기 변경·DPI 변경 반영은 다중 모니터 검증(2차 MVP) 때
 
 const tbox = loadTBox(semantic);
-const sim = createSim({ seed: Date.now() >>> 0, tbox, screen: { w: stage.width, h: stage.height } });
-// 12-07 마을 이어 가기: 트레이로 숨기면 창이 파괴된다(메모리 2~3MB). 그래서 몇 초마다 저장해 두고, 다시 열면 그 마을을 불러온다.
-// 숨긴 동안은 마을 시간이 멈춘다 (결정 12-07). 저장 형식이 안 맞거나 깨졌으면 새 마을로 시작한다
-const SAVE_KEY = "everwood.save";
-try { const raw = localStorage.getItem(SAVE_KEY); if (raw) sim.load(JSON.parse(raw)); }
-catch (e) { console.warn("저장된 마을을 못 불러와 새로 시작한다", e); localStorage.removeItem(SAVE_KEY); }
-// 저장은 트레이로 돌아갈 때 물어본 뒤에만 한다 (12-07 결정). 묻지 않고 꺼지면(작업 관리자 종료 등) 마지막 저장본에서 이어진다
-const saveVillage = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(sim.save())); } catch (e) { console.warn("마을 저장 실패", e); } };
+const newSim = () => createSim({ seed: Date.now() >>> 0, tbox, screen: { w: stage.width, h: stage.height } });
+const sim = newSim();
+// 12-07 마을 이어 가기: 트레이로 숨기면 창이 파괴된다(메모리 2~3MB). 숨길 때 저장해 두고(0.2.0부터 묻지 않는다), 다시 열면 그 마을을 불러온다.
+// 숨긴 동안은 마을 시간이 멈춘다 (결정 12-07). 묻지 않고 꺼지면(작업 관리자 종료 등) 마지막 저장본에서 이어진다
+const saves = openSaves(() => localStorage, (d) => {
+  // 구조 검사는 Core의 load(checkSave)가 한다. 그걸 통과하고도 돌리면 멈추는 경우를 위한 마지막 그물이다. 복사본으로 1초를 먼저 돌려 보고, 괜찮을 때만 쓴다
+  const probe = newSim();
+  probe.load(structuredClone(d));
+  for (let i = 0; i < 30; i++) probe.step();
+  sim.load(d);
+});
+const saveVillage = () => saves.write(sim.save());
 
 // 스프라이트: 동작마다 가로 띠 PNG resident_{male|female}_{presentation.sprite}_{tag}.png, 프레임 16×24 (ANIMATION_SPEC.md)
 const urls = import.meta.glob<string>("./assets/residents/*.png", { eager: true, import: "default" });
@@ -416,6 +422,7 @@ if (inTauri) listen<string>("tray", ({ payload }) => {
   if (payload === "status") hud.hidden = !hud.hidden;
   if (payload === "back") void backToTray();
   if (payload === "quit") void quitApp();
+  if (payload === "update") void saveForUpdate();
 });
 
 // 상태창 (12-06): 소환 버튼은 command로만 보낸다. 패널 위에서는 클릭 통과를 끈다
@@ -433,6 +440,14 @@ function overHud(x: number, y: number): boolean {
 }
 document.querySelector("#summon-resident")!.addEventListener("click", () => sim.command({ type: "summonResident" }));
 summonAnimalBtn.addEventListener("click", () => sim.command({ type: "summonAnimal" }));
+// 업데이트 버튼 (0.2.0): 새 버전을 찾았거나 메뉴에서 직접 확인했을 때만 보인다. 글자는 update.rs가 정한다
+const updateBtn = document.querySelector<HTMLButtonElement>("#update")!;
+const showUpdate = (text: string | null) => { updateBtn.textContent = text ?? ""; updateBtn.hidden = !text; };
+updateBtn.addEventListener("click", () => void emit("update-click"));
+if (inTauri) {
+  void listen<string | null>("update-label", ({ payload }) => showUpdate(payload));
+  void invoke<string | null>("update_label").then(showUpdate);
+}
 document.querySelector("#hud-close")!.addEventListener("click", () => { hud.hidden = true; });
 // 상태창 끌기: 제목줄을 잡고 옮긴다. 화면 밖으로는 못 나간다
 const hudTitle = document.querySelector<HTMLElement>(".hud-title")!;
@@ -498,8 +513,9 @@ document.querySelector("#guide-legend")!.append(...GUIDE.map(([ic, text]) => {
   const li = document.createElement("li"), img = document.createElement("img");
   img.src = icons.get(`act_${ic}`)?.src ?? ""; li.append(img, text); return li;
 }), Object.assign(document.createElement("li"), { textContent: "#!@ 화남 (부딪힘·들림)" }));
-if (!localStorage.getItem("everwood.guideSeen")) guide.hidden = false;
-document.querySelector("#guide-close")!.addEventListener("click", () => { guide.hidden = true; localStorage.setItem("everwood.guideSeen", "1"); });
+const guideSeen = (set?: string) => { try { if (set) localStorage.setItem("everwood.guideSeen", set); return !!localStorage.getItem("everwood.guideSeen"); } catch { return false; } }; // 저장소가 막혀도 앱은 돈다
+if (!guideSeen()) guide.hidden = false;
+document.querySelector("#guide-close")!.addEventListener("click", () => { guide.hidden = true; guideSeen("1"); });
 const PERS_KO: Record<string, string> = { Timid: "겁많음", Active: "활발", HotTempered: "다혈질", Easygoing: "느긋", Kind: "다정", Diligent: "성실" }; // 커플 목록용 (presentation label은 앱 타입에 없다)
 document.querySelector("#open-guide")!.addEventListener("click", () => { guide.hidden = false; }); // 첫 실행 뒤에도 상태창에서 다시 본다
 
@@ -513,23 +529,30 @@ function ask(text: string, buttons: string[]): Promise<string> {
     askBox.hidden = false;
   });
 }
+// 0.2.0 (#2): 숨길 때는 묻지 않고 저장한다. 저장에 실패했을 때만 묻는다
+const savedOr = async (go: string) => saveVillage() || (await ask(saves.state === "locked"
+  ? "이전 저장본을 지키기 위해 이번 마을은 저장할 수 없어요. 그래도 계속할까요?\n계속하면 지금 마을은 사라져요."
+  : "마을을 저장하지 못했어요. 그래도 계속할까요?\n계속하면 마지막으로 저장한 마을로 돌아갑니다.", [go, "취소"])) === go;
 async function backToTray() {
   if (!askBox.hidden) return; // 이미 묻는 중
-  const a = await ask("트레이로 숨기기 전에 지금 마을을 저장할까요?\n저장하면 다음에 열 때 이어서 볼 수 있어요. 숨긴 동안 마을 시간은 멈춥니다.", ["저장하고 숨기기", "저장 안 함", "취소"]);
-  if (a === "취소") return;
-  if (a === "저장하고 숨기기") saveVillage(); else localStorage.removeItem(SAVE_KEY);
-  await getCurrentWindow().destroy();
+  if (await savedOr("그래도 숨기기")) await getCurrentWindow().destroy();
 }
+// 설치 파일을 다 받은 뒤 update.rs가 부른다. 저장이 끝나야 설치를 시작한다
+async function saveForUpdate() {
+  if (!askBox.hidden) return;
+  if (await savedOr("그래도 업데이트")) await emit("install-now");
+}
+if (saves.state === "broken" || saves.state === "locked") void ask(`저장된 마을을 읽지 못해 새 마을로 시작했어요.\n${saves.state === "locked" ? "이전 저장본은 건드리지 않았어요.\n그 저장본을 지키기 위해 이번 마을은 저장되지 않아요." : "이전 저장본은 지우지 않고 보관해 두었어요."}`, ["확인"]);
 document.querySelector("#new-village")!.addEventListener("click", async () => {
   const a = await ask("지금 마을을 지우고 새 마을을 시작할까요? 되돌릴 수 없어요.", ["새 마을 시작", "취소"]);
   if (a !== "새 마을 시작") return;
-  localStorage.removeItem(SAVE_KEY);
+  saves.drop();
   location.reload();
 });
 async function quitApp() {
   if (!askBox.hidden) return;
-  const a = await ask("종료하기 전에 지금 마을을 저장할까요?\n저장하면 다음에 실행할 때 이어서 볼 수 있어요.", ["저장하고 종료", "저장 안 함", "취소"]);
+  const a = await ask("종료하기 전에 지금 마을을 저장할까요?\n저장하지 않으면 숨길 때 저장해 둔 것까지 지워지고, 다음에 새 마을로 시작해요.", ["저장하고 종료", "마을 지우고 종료", "취소"]);
   if (a === "취소") return;
-  if (a === "저장하고 종료") saveVillage(); else localStorage.removeItem(SAVE_KEY);
+  if (a === "저장하고 종료") { if (!(await savedOr("그래도 종료"))) return; } else saves.drop();
   await emit("quit-now");
 }

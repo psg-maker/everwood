@@ -652,3 +652,15 @@ test("저장 (12-07): 저장해도 들고 있던 주민은 계속 들려 있고,
   assert.equal(sim.snapshot().residents.get(id)!.held, true);
   assert.equal(saved.residents.find((r) => r.id === id)!.held, false);
 });
+
+test("저장본 (0.2.0): 깨진 저장본은 거부하고, 지금 마을은 그대로 둔다", () => {
+  const sim = createSim({ seed: 1, tbox, screen: { w: 1920, h: 1080 } });
+  for (let i = 0; i < 300; i++) sim.step();
+  const good = JSON.stringify(sim.save());
+  for (const breakIt of [(d: any) => { d.v = 2; }, (d: any) => { delete d.buildings; }, (d: any) => { delete d.timers; }, (d: any) => { delete d.time; }]) {
+    const bad = JSON.parse(good);
+    breakIt(bad);
+    assert.throws(() => sim.load(bad));
+    assert.equal(JSON.stringify(sim.save()), good);
+  }
+});

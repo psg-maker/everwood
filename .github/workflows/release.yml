@@ -1,0 +1,51 @@
+# 서명한 설치 파일과 latest.json을 만들어 everwood-releases에 "초안"으로 올린다. 공개는 사람이 직접 한다 (docs/RELEASE.md)
+name: Release draft
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: 바뀐 점 (사용자에게 보이는 글)
+        required: true
+permissions:
+  contents: read
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Stop unless the public key is registered
+        run: node -e "if (!require('./app/src-tauri/tauri.conf.json').plugins.updater.pubkey) throw new Error('pubkey is empty. See docs/RELEASE.md')"
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      # 빌드에는 비밀 값을 주지 않는다. 빌드는 외부 라이브러리의 스크립트를 많이 실행하기 때문이다. CI의 시험용 설치 파일과 같은 명령이다
+      - run: npm run tauri -w @everwood/app -- build
+      - name: Sign installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          V=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          npm run tauri -w @everwood/app -- signer sign --app-version "$V" "$GITHUB_WORKSPACE/app/src-tauri/target/release/bundle/nsis/EVERWOOD_${V}_x64-setup.exe"
+      - name: Make latest.json
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: node scripts/make-latest-json.mjs app/src-tauri/target/release/bundle/nsis latest.json
+      - name: Upload draft
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          V=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          gh release create "v$V" --repo psg-maker/everwood-releases --draft --title "EVERWOOD $V" --notes "$NOTES" \
+            "app/src-tauri/target/release/bundle/nsis/EVERWOOD_${V}_x64-setup.exe" latest.json
